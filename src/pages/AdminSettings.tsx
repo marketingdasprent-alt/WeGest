@@ -60,7 +60,7 @@ const AdminSettings = () => {
         </Button>
       </StickyPageHeader>
 
-      <TabsList className="bg-transparent border-b rounded-none h-auto p-0 gap-6 overflow-x-auto justify-start no-scrollbar mb-6">
+      <TabsList className="flex w-full flex-wrap bg-transparent border-b rounded-none h-auto p-0 gap-x-6 gap-y-2 justify-start mb-6">
         <TabsTrigger
           value="users"
           className="data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-2 pb-2 h-auto text-xs"
