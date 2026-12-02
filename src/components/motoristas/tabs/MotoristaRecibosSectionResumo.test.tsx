@@ -115,7 +115,7 @@ describe('MotoristaRecibosSection — resumo igual à tela 1', () => {
     expect(screen.getByRole('button', { name: /Ver Resumo/ })).toBeDisabled();
   });
 
-  it('só com motoristas_resumos: vê os totais, sem a janela do Financeiro', () => {
+  it('só com motoristas_resumos: vê os totais e abre Ver Resumo', () => {
     permissoes.isAdmin = false;
     permissoes.hasAccessToResource = (r: string) => r === 'motoristas_resumos';
     renderizar();
@@ -127,8 +127,8 @@ describe('MotoristaRecibosSection — resumo igual à tela 1', () => {
     );
     expect(screen.getByText(/-14,68/)).toBeInTheDocument();
     expect(screen.queryByText('Resumo da semana sem acesso')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Ver Resumo/ })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('resumo-dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ver Resumo/ })).toBeInTheDocument();
+    expect(screen.getByTestId('resumo-dialog')).toBeInTheDocument();
   });
 
   it('sem acesso ao Financeiro: não calcula valores incompletos', () => {
