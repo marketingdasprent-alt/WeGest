@@ -145,7 +145,7 @@ export const MotoristaRecibosSection: React.FC<MotoristaRecibosSectionProps> = (
 
   // Os valores da semana vêm da mesma conta da lista de Contas/Resumo.
   const podeVerFinanceiro = isAdmin || hasAccessToResource(RECURSOS.FINANCEIRO_RECIBOS);
-  // Só ver os totais; a janela "Ver Resumo" (enviar, imprimir) continua do Financeiro.
+  // Quem vê o resumo da semana (Financeiro ou gestores com motoristas_resumos) também abre "Ver Resumo".
   const podeVerResumo = podeVerFinanceiro || hasAccessToResource(RECURSOS.MOTORISTAS_RESUMOS);
   const resumoDaSemana = useResumoSemanalMotorista(motoristaId, weekStart, weekEnd, podeVerResumo);
   const totais = totaisDoResumo(resumoDaSemana.resumo);
@@ -413,9 +413,7 @@ export const MotoristaRecibosSection: React.FC<MotoristaRecibosSectionProps> = (
           </p>
         </div>
       ) : (
-        <div
-          className={`grid grid-cols-1 gap-4 ${podeVerFinanceiro ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}
-        >
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <Card className="bg-green-50 dark:bg-green-950/20 border-green-100 dark:border-green-900/30">
             <CardContent className="p-4 pt-4">
               <div className="flex items-center justify-between mb-2">
@@ -487,7 +485,7 @@ export const MotoristaRecibosSection: React.FC<MotoristaRecibosSectionProps> = (
             </CardContent>
           </Card>
 
-          {podeVerFinanceiro && (
+          {podeVerResumo && (
             <Card className="flex items-center justify-center border-dashed">
               <Button
                 variant="outline"
@@ -852,7 +850,7 @@ export const MotoristaRecibosSection: React.FC<MotoristaRecibosSectionProps> = (
       </Dialog>
 
       {/* A mesma linha que a lista de Contas/Resumo passa à janela: o mesmo documento. */}
-      {podeVerFinanceiro && (
+      {podeVerResumo && (
         <MotoristaResumoDialog
           open={resumoDialogOpen}
           onOpenChange={setResumoDialogOpen}
