@@ -413,9 +413,7 @@ export const MotoristaRecibosSection: React.FC<MotoristaRecibosSectionProps> = (
           </p>
         </div>
       ) : (
-        <div
-          className="grid grid-cols-1 gap-4 md:grid-cols-4"
-        >
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <Card className="bg-green-50 dark:bg-green-950/20 border-green-100 dark:border-green-900/30">
             <CardContent className="p-4 pt-4">
               <div className="flex items-center justify-between mb-2">
