@@ -99,6 +99,7 @@ const RECURSO_LABELS: Record<string, string> = {
   motoristas_gestao: 'Gestão completa de motoristas',
   motoristas_contactos: 'Gestão de contactos',
   motoristas_acesso_app: 'Acesso dos motoristas à app',
+  motoristas_resumos: 'Ver o resumo da semana na ficha do motorista',
   motorista_painel: 'Painel exclusivo do motorista',
   // Viaturas
   viaturas_ver: 'Ver lista de viaturas',
