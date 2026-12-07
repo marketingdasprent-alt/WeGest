@@ -100,7 +100,8 @@ const formSchema = z.object({
   corte_sem_recibo_pct: z.number().min(0, TAXA_RETENCAO_MSG).max(100, TAXA_RETENCAO_MSG).default(6),
   is_slot: z.boolean().default(false),
   slot_valor_semanal: z.number().optional().nullable(),
-  slot_semana_cobranca: z.number().int().min(1).max(4).default(1),
+  // 0 = semanal; 1 a 4 = semana do mês da mensalidade.
+  slot_semana_cobranca: z.number().int().min(0).max(4).default(1),
   seguro_valor_semanal: z.number().optional().nullable(),
   status_ativo: z.boolean().default(true),
   observacoes: z.string().optional(),
