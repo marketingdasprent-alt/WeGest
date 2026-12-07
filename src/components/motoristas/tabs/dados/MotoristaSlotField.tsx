@@ -8,16 +8,22 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
-import type { Control } from 'react-hook-form';
+import { useWatch, type Control } from 'react-hook-form';
 
 /** 1ª a 4ª segunda-feira do mês — a 5ª não existe todos os meses (ver gerar_slot_mensal_motoristas). */
 export const SEMANAS_COBRANCA_SLOT = [1, 2, 3, 4] as const;
+
+/** slot_semana_cobranca = 0: o valor é semanal e é lançado em todas as segundas-feiras. */
+export const SLOT_COBRANCA_SEMANAL = 0;
 
 interface MotoristaSlotFieldProps {
   control: Control;
 }
 
 export function MotoristaSlotField({ control }: MotoristaSlotFieldProps) {
+  const semana = useWatch({ control, name: 'slot_semana_cobranca' }) ?? 1;
+  const isSemanal = semana === SLOT_COBRANCA_SEMANAL;
+
   return (
     <FormField
       control={control}
@@ -37,13 +43,13 @@ export function MotoristaSlotField({ control }: MotoristaSlotFieldProps) {
                 name="slot_valor_semanal"
                 render={({ field: valorField }) => (
                   <FormItem>
-                    <FormLabel>Valor Mensal (€)</FormLabel>
+                    <FormLabel>{isSemanal ? 'Valor Semanal (€)' : 'Valor Mensal (€)'}</FormLabel>
                     <FormControl>
                       <Input
                         type="number"
                         step="0.01"
                         min="0"
-                        placeholder="Ex: 400.00"
+                        placeholder={isSemanal ? 'Ex: 100.00' : 'Ex: 400.00'}
                         value={valorField.value ?? ''}
                         onChange={(e) =>
                           valorField.onChange(e.target.value ? parseFloat(e.target.value) : null)
@@ -75,11 +81,13 @@ export function MotoristaSlotField({ control }: MotoristaSlotFieldProps) {
                             {n}ª semana do mês
                           </SelectItem>
                         ))}
+                        <SelectItem value={String(SLOT_COBRANCA_SEMANAL)}>Semanal</SelectItem>
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">
-                      O Valor Mensal entra no resumo da semana da {semanaField.value ?? 1}ª
-                      segunda-feira do mês.
+                      {isSemanal
+                        ? 'O Valor Semanal entra no resumo de todas as semanas.'
+                        : `O Valor Mensal entra no resumo da semana da ${semana}ª segunda-feira do mês.`}
                     </p>
                     <FormMessage />
                   </FormItem>
