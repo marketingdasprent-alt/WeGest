@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.105.4';
+import { viaVerdeDevida } from '../_shared/integracoes/viaVerdeAgendamento.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -51,27 +52,27 @@ Deno.serve(async (req) => {
 
     if (error) throw error;
 
-    // Recupera a hora falhada, mas limita novas tentativas para não pagar scrapes repetidos.
-    const HORAS_ENTRE_TENTATIVAS = 6;
-    const desde = new Date(Date.now() - HORAS_ENTRE_TENTATIVAS * 3_600_000).toISOString();
+    // Devida = desde o momento agendado não houve nenhuma execução concluída
+    // na fila. Não se usa ultimo_sync: avança no arranque e nas falhas, e
+    // assim uma falha nunca era repetida (14/12/2026). Repetições limitadas
+    // em viaVerdeDevida.
+    const desde = new Date(Date.now() - 8 * 24 * 3_600_000).toISOString();
     const { data: tentativasRecentes, error: erroTentativas } = await supabase
       .from('via_verde_sync_queue')
-      .select('integracao_id')
+      .select('integracao_id, status, created_at')
       .gte('created_at', desde);
 
     if (erroTentativas) throw erroTentativas;
-    const jaTentadas = new Set((tentativasRecentes ?? []).map((t) => t.integracao_id));
 
     const agora = Date.now();
     const integracoes = (candidatas ?? []).filter((int) => {
-      if (jaTentadas.has(int.id)) return false;
       if (int.sync_dia_semana === null || int.sync_hora === null) return false;
       const horas = horasDesdeAgendamento({ dayOfWeek, hour }, int.sync_dia_semana, int.sync_hora);
       // A hora agendada começa no início da hora para não repetir um sync acabado agora.
       const inicioDaHora = Math.floor(agora / 3_600_000) * 3_600_000;
       const momentoAgendado = inicioDaHora - horas * 3_600_000;
-      const ultimo = int.ultimo_sync ? new Date(int.ultimo_sync).getTime() : 0;
-      return ultimo < momentoAgendado;
+      const tentativas = (tentativasRecentes ?? []).filter((t) => t.integracao_id === int.id);
+      return viaVerdeDevida(momentoAgendado, tentativas, agora);
     });
 
     if (integracoes.length === 0) {

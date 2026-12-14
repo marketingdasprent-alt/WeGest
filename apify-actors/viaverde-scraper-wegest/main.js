@@ -2,6 +2,7 @@ import { Actor } from 'apify';
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 import XLSX from 'xlsx';
+import { comNovasTentativas } from './retry.js';
 
 await Actor.init();
 const input = await Actor.getInput();
@@ -39,40 +40,49 @@ console.log(`Via Verde WEGEST scraper for ${email} | ${startDate} → ${endDate}
 // datacenter do runner (credenciais corretas, formulário corretamente
 // preenchido — confirmado por screenshot — mas login sempre rejeitado). Sair
 // por um IP de proxy diferente do da Apify testa exatamente essa hipótese.
-let proxyServer;
+let proxyConfiguration = null;
 try {
-  const proxyConfiguration = await Actor.createProxyConfiguration();
-  const proxyUrl = proxyConfiguration ? await proxyConfiguration.newUrl() : null;
-  if (proxyUrl) {
-    const u = new URL(proxyUrl);
-    proxyServer = { server: `${u.protocol}//${u.host}`, username: u.username, password: u.password };
-    console.log(`Usando proxy: ${u.host}`);
-  }
+  proxyConfiguration = await Actor.createProxyConfiguration();
 } catch (e) {
   console.log(`Sem proxy disponível, a seguir sem proxy: ${e.message}`);
 }
+
+// Sessão de proxy nova a cada tentativa = IP novo; um IP preso não volta a responder.
+const proxyDaTentativa = async (tentativa) => {
+  if (!proxyConfiguration) return undefined;
+  const proxyUrl = await proxyConfiguration.newUrl(`vv_${Date.now()}_${tentativa}`);
+  if (!proxyUrl) return undefined;
+  const u = new URL(proxyUrl);
+  console.log(`Tentativa ${tentativa}: proxy ${u.host}`);
+  return { server: `${u.protocol}//${u.host}`, username: u.username, password: u.password };
+};
+
+let browser;
+let page;
 
 // headless:false (o container já corre sob xvfb-run, ver Dockerfile/base image) +
 // mascarar navigator.webdriver + user-agent realista — headless puro é um dos
 // sinais mais óbvios de automação e pode levar sites com deteção de bot a
 // rejeitar o login com uma mensagem genérica de credenciais inválidas mesmo
 // quando estão corretas.
-const browser = await chromium.launch({
-  headless: false,
-  proxy: proxyServer,
-  args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled'],
-});
-const context = await browser.newContext({
-  viewport: { width: 1366, height: 900 },
-  userAgent:
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  locale: 'pt-PT',
-  timezoneId: 'Europe/Lisbon',
-});
-await context.addInitScript(() => {
-  Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-});
-const page = await context.newPage();
+const abrirNavegador = async (tentativa) => {
+  browser = await chromium.launch({
+    headless: false,
+    proxy: await proxyDaTentativa(tentativa),
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled'],
+  });
+  const context = await browser.newContext({
+    viewport: { width: 1366, height: 900 },
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    locale: 'pt-PT',
+    timezoneId: 'Europe/Lisbon',
+  });
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+  });
+  page = await context.newPage();
+};
 
 // Screenshots de debug: gravar no key-value store do Apify (Actor.setValue),
 // não em disco local — page.screenshot({ path }) grava no filesystem do
@@ -88,8 +98,21 @@ const saveDebugScreenshot = async (key) => {
 };
 
 try {
+  // O run tem limite de 300s; 3 x 45s ainda deixa margem para o resto do fluxo (~90s).
   console.log('Step 1: Navigate to extratos (protected page, triggers login modal)');
-  await page.goto('https://www.viaverde.pt/empresas/minha-via-verde/ExtratoseMovimentos', { waitUntil: 'networkidle', timeout: 60000 });
+  await comNovasTentativas(
+    async (tentativa) => {
+      await abrirNavegador(tentativa);
+      await page.goto('https://www.viaverde.pt/empresas/minha-via-verde/ExtratoseMovimentos', { waitUntil: 'networkidle', timeout: 45000 });
+    },
+    {
+      tentativas: 3,
+      aoFalhar: async (err, tentativa) => {
+        console.log(`Tentativa ${tentativa} sem resposta do site, a mudar de proxy: ${String(err.message).slice(0, 150)}`);
+        await browser?.close().catch(() => {});
+      },
+    }
+  );
   await page.waitForTimeout(3000);
 
   console.log('Step 2: Dismiss cookie banner');
@@ -243,80 +266,139 @@ try {
 
   console.log(`✅ Login OK: ${page.url()}`);
 
-  // Step 8: Ir ao separador Movimentos (tem filtro de datas PRÓPRIO,
-  // independente do filtro de Extratos — vm.fromDateTransactions/
-  // toDateTransactions, dd/MM/yyyy, botão #btnListTransactions).
-  console.log('Step 8: Abrir separador Movimentos');
-  // Dar tempo ao Angular (mainController vm.init()) para renderizar os tabs
-  // depois do redirect do login — sem isto o locator falha por o elemento
-  // ainda não existir, não por seletor errado. Latência do proxy varia
-  // bastante entre runs, por isso há uma segunda tentativa com mais wait.
-  await page.waitForTimeout(3000);
-  try {
-    await page.locator('a[ng-click="vm.changeTab(1)"]').click({ timeout: 15000 });
-  } catch (e) {
-    console.log(`Clique em Movimentos falhou, a tentar de novo após wait extra: ${String(e).slice(0, 150)}`);
-    await page.waitForTimeout(5000);
-    await page.locator('a[ng-click="vm.changeTab(1)"]').click({ timeout: 20000 });
-  }
-  await page.waitForTimeout(2000);
+  // Steps 8-9 com novas tentativas na mesma sessão. A 14/12/2026 o Filtrar
+  // voltou em 6 s em vez dos ~20 s habituais, a lista ainda não tinha
+  // carregado, o "Exportar" não abriu e a semana ficou sem portagens.
+  // Agora espera-se pelo botão Exportar visível, há recurso a um clique por
+  // JavaScript no link do Excel e, se mesmo assim falhar, recarrega-se a
+  // página (o login mantém-se) e repete-se até 3 vezes.
+  const SELETOR_EXPORTAR = 'div.btn-has-dropdown-menu:has(a[ng-click="vm.exportTransactionsExcel()"]) a.link-download';
+  const SELETOR_EXCEL = 'a[ng-click="vm.exportTransactionsExcel()"]';
 
-  // O painel "Filtrar por:" é um acordeão fechado por defeito — os campos
-  // De/Até e o botão Filtrar existem no DOM mas ficam invisíveis (e por
-  // isso não clicáveis) até este toggle ser clicado. `:visible` é uma
-  // extensão do Playwright — só apanha a instância do separador ativo
-  // (há uma cópia igual, escondida, no separador Extratos).
-  console.log('Step 8a2: Expandir "Filtrar por:"');
-  // O clique em si funciona sempre (acordeão jQuery UI, sem navegação real),
-  // mas o Playwright por vezes fica preso na fase pós-clique "waiting for
-  // scheduled navigations to finish" (falso positivo). Tolerar esse timeout.
-  try {
-    await page.locator('button.expand-button:visible', { hasText: 'Filtrar por' }).click({ timeout: 8000 });
-  } catch (e) {
-    console.log(`Clique em "Filtrar por" excedeu o timeout (provável falso positivo, a continuar): ${String(e).slice(0, 150)}`);
-  }
-  await page.waitForTimeout(1000);
+  // Avisos por cima da página (ex.: inquérito "Ajude-nos a tornar a Via
+  // Verde mais simples", visto a 14/12) podem tapar os botões.
+  const esconderAvisos = async () => {
+    await page.keyboard.press('Escape').catch(() => {});
+    const escondidos = await page.evaluate(() => {
+      let n = 0;
+      for (const el of document.querySelectorAll('body *')) {
+        const st = window.getComputedStyle(el);
+        if (st.position !== 'fixed' || st.display === 'none') continue;
+        const texto = (el.textContent || '').toLowerCase();
+        if (texto.includes('ajude-nos') || texto.includes('dar a minha opini')) {
+          el.style.display = 'none';
+          n++;
+        }
+      }
+      return n;
+    }).catch(() => 0);
+    if (escondidos) console.log(`Avisos escondidos: ${escondidos}`);
+  };
 
-  console.log('Step 8b: Definir período (De/Até) via Angular scope — campos são readonly (datepicker popup)');
-  const [ds, ms, ys] = startDate.split('/');
-  const [de, me, ye] = endDate.split('/');
-  await page.evaluate(({ from, to }) => {
-    const container = document.querySelector('[ng-controller="datepickerController as datepickerPair"]');
-    const scope = window.angular.element(container).scope();
-    scope.vm.fromDateTransactions = new Date(from);
-    scope.vm.toDateTransactions = new Date(to);
-    scope.datepickerPair.changeLowerLimit(scope.vm.fromDateTransactions);
-    scope.datepickerPair.changeUpperLimit(scope.vm.toDateTransactions);
-    scope.$apply();
-  }, { from: `${ys}-${ms}-${ds}`, to: `${ye}-${me}-${de}` });
-  await page.waitForTimeout(1000);
+  // Só para testes: força a falha das primeiras N tentativas.
+  const testeFalhas = Number(input?.testeFalharTentativas) || 0;
 
-  console.log('Step 8c: Clicar Filtrar (#btnListTransactions)');
-  try {
-    await page.locator('#btnListTransactions').click({ timeout: 8000 });
-  } catch (e) {
-    console.log(`Clique em Filtrar excedeu o timeout (provável falso positivo, a continuar): ${String(e).slice(0, 150)}`);
-  }
-  await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-  await page.waitForTimeout(2000);
+  const exportarExcel = async (tentativa) => {
+    if (tentativa <= testeFalhas) throw new Error(`Falha simulada na tentativa ${tentativa} (teste)`);
 
-  // Step 9: Exportar Excel (mais fiável que ler a tabela HTML — a tabela
-  // pode estar paginada; o Excel traz tudo o que o filtro devolveu).
-  console.log('Step 9: Exportar → Excel');
-  try {
-    await page
-      .locator('div.btn-has-dropdown-menu:has(a[ng-click="vm.exportTransactionsExcel()"]) a.link-download')
-      .click({ timeout: 8000 });
-  } catch (e) {
-    console.log(`Clique em Exportar excedeu o timeout (provável falso positivo, a continuar): ${String(e).slice(0, 150)}`);
-  }
-  await page.waitForTimeout(500);
+    // Step 8: Ir ao separador Movimentos (tem filtro de datas PRÓPRIO,
+    // independente do filtro de Extratos — vm.fromDateTransactions/
+    // toDateTransactions, dd/MM/yyyy, botão #btnListTransactions).
+    console.log(`Step 8: Abrir separador Movimentos (tentativa ${tentativa})`);
+    // Dar tempo ao Angular (mainController vm.init()) para renderizar os tabs.
+    await page.waitForTimeout(3000);
+    await esconderAvisos();
+    try {
+      await page.locator('a[ng-click="vm.changeTab(1)"]').click({ timeout: 15000 });
+    } catch (e) {
+      console.log(`Clique em Movimentos falhou, a tentar de novo após wait extra: ${String(e).slice(0, 150)}`);
+      await page.waitForTimeout(5000);
+      await page.locator('a[ng-click="vm.changeTab(1)"]').click({ timeout: 20000 });
+    }
+    await page.waitForTimeout(2000);
 
-  const downloadPromise = page.waitForEvent('download', { timeout: 30000 });
-  await page.locator('a[ng-click="vm.exportTransactionsExcel()"]').click({ timeout: 8000 });
-  const download = await downloadPromise;
-  const excelPath = await download.path();
-  const excelBuffer = fs.readFileSync(excelPath);
+    // O painel "Filtrar por:" é um acordeão fechado por defeito. `:visible`
+    // só apanha a instância do separador ativo (há uma cópia escondida em
+    // Extratos). O clique pode dar timeout falso positivo; tolera-se.
+    console.log('Step 8a2: Expandir "Filtrar por:"');
+    try {
+      await page.locator('button.expand-button:visible', { hasText: 'Filtrar por' }).click({ timeout: 8000 });
+    } catch (e) {
+      console.log(`Clique em "Filtrar por" excedeu o timeout (provável falso positivo, a continuar): ${String(e).slice(0, 150)}`);
+    }
+    await page.waitForTimeout(1000);
+
+    console.log('Step 8b: Definir período (De/Até) via Angular scope — campos são readonly (datepicker popup)');
+    const [ds, ms, ys] = startDate.split('/');
+    const [de, me, ye] = endDate.split('/');
+    await page.evaluate(({ from, to }) => {
+      const container = document.querySelector('[ng-controller="datepickerController as datepickerPair"]');
+      const scope = window.angular.element(container).scope();
+      scope.vm.fromDateTransactions = new Date(from);
+      scope.vm.toDateTransactions = new Date(to);
+      scope.datepickerPair.changeLowerLimit(scope.vm.fromDateTransactions);
+      scope.datepickerPair.changeUpperLimit(scope.vm.toDateTransactions);
+      scope.$apply();
+    }, { from: `${ys}-${ms}-${ds}`, to: `${ye}-${me}-${de}` });
+    await page.waitForTimeout(1000);
+
+    console.log('Step 8c: Clicar Filtrar (#btnListTransactions)');
+    try {
+      await page.locator('#btnListTransactions').click({ timeout: 8000 });
+    } catch (e) {
+      console.log(`Clique em Filtrar excedeu o timeout (provável falso positivo, a continuar): ${String(e).slice(0, 150)}`);
+    }
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(2000);
+
+    // Step 9: Exportar Excel (mais fiável que ler a tabela HTML — a tabela
+    // pode estar paginada; o Excel traz tudo o que o filtro devolveu).
+    // Só avança quando a lista carregou e o "Exportar" está mesmo visível.
+    console.log('Step 9: Exportar → Excel');
+    const exportar = page.locator(SELETOR_EXPORTAR).first();
+    await exportar.waitFor({ state: 'visible', timeout: 30000 });
+    await esconderAvisos();
+    await exportar.scrollIntoViewIfNeeded().catch(() => {});
+    try {
+      await exportar.click({ timeout: 8000 });
+    } catch (e) {
+      console.log(`Clique em Exportar excedeu o timeout (a continuar com o link do Excel): ${String(e).slice(0, 150)}`);
+    }
+    await page.waitForTimeout(500);
+
+    const downloadPromise = page.waitForEvent('download', { timeout: 30000 });
+    downloadPromise.catch(() => {});
+    const excel = page.locator(SELETOR_EXCEL).first();
+    if (await excel.isVisible().catch(() => false)) {
+      await excel.click({ timeout: 8000 });
+    } else {
+      // O menu não abriu: o ng-click do Angular dispara na mesma com um
+      // clique por JavaScript, que não precisa do link visível.
+      console.log('Link do Excel escondido, a disparar o clique por JavaScript');
+      await excel.dispatchEvent('click');
+    }
+    const download = await downloadPromise;
+    const excelPath = await download.path();
+    const buffer = fs.readFileSync(excelPath);
+    // Excel exportado antes de a lista carregar vem sem linhas: repetir.
+    const livro = XLSX.read(buffer, { type: 'buffer' });
+    const linhas = XLSX.utils.sheet_to_json(livro.Sheets[livro.SheetNames[0]], { header: 1, defval: '' })
+      .filter((r) => r.some((c) => String(c).trim() !== '' && String(c).trim() !== 'License Plate'));
+    if (linhas.length === 0) throw new Error('Excel sem movimentos (lista ainda não tinha carregado)');
+    return buffer;
+  };
+
+  const excelBuffer = await comNovasTentativas(exportarExcel, {
+    tentativas: 3,
+    aoFalhar: async (err, tentativa) => {
+      console.log(`Tentativa ${tentativa} de exportar falhou, a recarregar a página: ${String(err.message).slice(0, 200)}`);
+      await saveDebugScreenshot(`debug_exportar_${tentativa}`);
+      // 'networkidle' nunca chega com a sessão aberta (pedidos contínuos); basta o DOM.
+      await page.goto('https://www.viaverde.pt/empresas/minha-via-verde/ExtratoseMovimentos', { waitUntil: 'domcontentloaded', timeout: 45000 })
+        .catch((e) => console.log(`Recarregar a página excedeu o tempo (a continuar): ${String(e.message).slice(0, 150)}`));
+      await page.waitForTimeout(5000);
+    },
+  });
   console.log(`Excel descarregado: ${excelBuffer.length} bytes`);
 
   const workbook = XLSX.read(excelBuffer, { type: 'buffer', cellDates: true });
@@ -385,7 +467,19 @@ try {
   console.error(`❌ ${err.message}`);
   await saveDebugScreenshot('debug_error');
   await Actor.setValue('OUTPUT', { success: false, error: err.message });
+
+  // Sem este aviso o WeGest só via "Timeout 15 min" e o erro real perdia-se.
+  if (callbackUrl) {
+    try {
+      const cb = await fetch(callbackUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ success: false, error: err.message, tenantId, period: { startDate, endDate } }),
+      });
+      console.log(`Callback de falha: ${cb.status}`);
+    } catch (e) { console.log(`Callback de falha não enviado: ${e.message}`); }
+  }
 } finally {
-  await browser.close();
+  await browser?.close().catch(() => {});
   await Actor.exit();
 }
