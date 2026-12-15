@@ -25,10 +25,10 @@ const contrato = {
   regime: 'tvde',
 } as unknown as ContratoRenting;
 
-function renderTabela(onRowClick = vi.fn()) {
+function renderTabela(onRowClick = vi.fn(), linha: ContratoRenting = contrato) {
   render(
     <ContratosTabela
-      contratos={[contrato]}
+      contratos={[linha]}
       isLoading={false}
       totalSemFiltros={1}
       sortColumn="codigo"
@@ -64,5 +64,17 @@ describe('ContratosTabela — clique na linha', () => {
     fireEvent.click(celula);
 
     expect(onRowClick).not.toHaveBeenCalled();
+  });
+});
+
+describe('ContratosTabela — versão substituída', () => {
+  it('diz que foi substituída em vez de mostrar o estado antigo', () => {
+    renderTabela(vi.fn(), {
+      ...contrato,
+      estado_operacional: 'em_curso',
+      substituido_em: '2026-11-03T12:00:00Z',
+    });
+    expect(screen.getByText('Substituído em 03/11/2026')).toBeInTheDocument();
+    expect(screen.queryByText('Em Curso')).not.toBeInTheDocument();
   });
 });

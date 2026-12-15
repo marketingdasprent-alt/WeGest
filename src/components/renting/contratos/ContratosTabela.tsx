@@ -1,3 +1,4 @@
+import { format } from 'date-fns';
 import { FileText, Loader2, RefreshCw } from 'lucide-react';
 import {
   Table,
@@ -224,10 +225,20 @@ export const ContratosTabela: React.FC<ContratosTabelaProps> = ({
                 <TableCell className="text-muted-foreground">{getCondutorNome(c.id)}</TableCell>
                 <TableCell>
                   <div className="flex flex-col items-start gap-1">
-                    <EstadoOperacionalBadge
-                      estado={c.estado_operacional}
-                      recolhaPendente={idsComRecolhaPendente.has(c.id)}
-                    />
+                    {c.substituido_em ? (
+                      <Badge
+                        variant="outline"
+                        className="bg-muted font-medium text-muted-foreground"
+                        title={c.motivo_versao ?? undefined}
+                      >
+                        Substituído em {format(new Date(c.substituido_em), 'dd/MM/yyyy')}
+                      </Badge>
+                    ) : (
+                      <EstadoOperacionalBadge
+                        estado={c.estado_operacional}
+                        recolhaPendente={idsComRecolhaPendente.has(c.id)}
+                      />
+                    )}
                     {(() => {
                       // Aviso de renovação inline (TVDE renova a cada 30 dias).
                       const renov = estadoRenovacaoContrato(c);

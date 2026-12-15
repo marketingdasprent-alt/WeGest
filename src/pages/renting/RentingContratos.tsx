@@ -13,6 +13,8 @@ import { negocioNoAmbito } from '@/utils/ambitoViaturas';
 
 import { useClientes } from '@/hooks/useClientes';
 import { useContratosRenting } from '@/hooks/useContratosRenting';
+import { useContratosPorMatricula } from '@/hooks/useContratosPorMatricula';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useContratoCondutoresPrincipais } from '@/hooks/useContratoCondutores';
 import { useEstacoes } from '@/hooks/useEstacoes';
 import { useToast } from '@/hooks/use-toast';
@@ -37,6 +39,7 @@ import {
   matchesCodigo,
   normalizeMatricula,
 } from '@/components/renting/contratos/contratosUtils';
+import { termoDeMatricula } from '@/components/renting/contratos/pesquisaMatricula';
 import { RenovacoesBanner } from '@/components/renting/contratos/RenovacoesBanner';
 import { AnyRentPendentesBanner } from '@/components/renting/contratos/AnyRentPendentesBanner';
 import { FolhaDanosPendentesBanner } from '@/components/renting/contratos/FolhaDanosPendentesBanner';
@@ -73,22 +76,38 @@ const RentingContratos = () => {
     ambito.ambito,
     ambito.activo
   );
+  const visivelNoAmbito = useCallback(
+    (c: ContratoRenting) =>
+      !ambito.activo ||
+      negocioNoAmbito(
+        { regime: c.regime, viaturaId: c.viatura_id },
+        ambito.ambito,
+        doAmbito?.ids ?? SEM_VIATURAS
+      ),
+    [ambito.activo, ambito.ambito, doAmbito]
+  );
   const contratosVisiveis = useMemo(
-    () =>
-      ambito.activo
-        ? contratos.filter((c) =>
-            negocioNoAmbito(
-              { regime: c.regime, viaturaId: c.viatura_id },
-              ambito.ambito,
-              doAmbito?.ids ?? SEM_VIATURAS
-            )
-          )
-        : contratos,
-    [contratos, ambito.activo, ambito.ambito, doAmbito]
+    () => contratos.filter(visivelNoAmbito),
+    [contratos, visivelNoAmbito]
   );
   const { data: condutoresPrincipais = [] } = useContratoCondutoresPrincipais();
 
   const [search, setSearch] = useEstadoPersistido('renting-contratos.pesquisa', '');
+  const termoMatricula = termoDeMatricula(search);
+  const termoPesquisado = useDebouncedValue(termoMatricula, 300);
+  const {
+    data: porMatricula,
+    isFetching: aPesquisarMatricula,
+    error: erroMatricula,
+  } = useContratosPorMatricula(termoPesquisado);
+  // Só enquanto o termo é o que está escrito: o resultado anterior não serve.
+  const daMatricula = useMemo(
+    () =>
+      termoMatricula && termoMatricula === termoPesquisado
+        ? (porMatricula ?? []).filter(visivelNoAmbito)
+        : [],
+    [termoMatricula, termoPesquisado, porMatricula, visivelNoAmbito]
+  );
   const [filtros, setFiltros] = useEstadoPersistido<ContratosFiltrosState>(
     'renting-contratos.filtros',
     FILTROS_INICIAIS
@@ -132,8 +151,12 @@ const RentingContratos = () => {
         inativo: c.motoristaInativo,
       });
     });
+    daMatricula.forEach((c) => {
+      if (m.has(c.id)) return;
+      m.set(c.id, { nome: c.condutorNome ?? '', nif: c.condutorNif ?? '', inativo: false });
+    });
     return m;
-  }, [condutoresPrincipais]);
+  }, [condutoresPrincipais, daMatricula]);
 
   const getEstacaoNome = useCallback(
     (id: string | null | undefined) => (id ? (estacaoNomeById.get(id) ?? '—') : '—'),
@@ -165,8 +188,15 @@ const RentingContratos = () => {
       ? new Date(`${filtros.dataFim}T23:59:59.999`).getTime()
       : null;
 
-    const result = contratosVisiveis.filter((c) => {
-      if (searchRaw) {
+    const idsDaMatricula = new Set(daMatricula.map((c) => c.id));
+    const idsDaLista = new Set(contratosVisiveis.map((c) => c.id));
+    const pesquisaveis: ContratoRenting[] = [
+      ...contratosVisiveis,
+      ...daMatricula.filter((c) => !idsDaLista.has(c.id)),
+    ];
+
+    const result = pesquisaveis.filter((c) => {
+      if (searchRaw && !idsDaMatricula.has(c.id)) {
         const condutor = condutorInfoByContratoId.get(c.id);
         const clienteNif = clienteNifById.get(c.cliente_id ?? '') ?? '';
         const matches =
@@ -194,7 +224,13 @@ const RentingContratos = () => {
         const t = new Date(c.data_fim).getTime();
         if (Number.isNaN(t) || t > dataFimMax) return false;
       }
-      if (filtros.estadoOp !== 'todos' && c.estado_operacional !== filtros.estadoOp) return false;
+      // Uma versão substituída fica com o estado que tinha: não conta como "em curso".
+      if (
+        filtros.estadoOp !== 'todos' &&
+        (c.substituido_em || c.estado_operacional !== filtros.estadoOp)
+      ) {
+        return false;
+      }
       if (filtros.estadoFin !== 'todos' && c.estado_financeiro !== filtros.estadoFin) return false;
       return true;
     });
@@ -225,6 +261,7 @@ const RentingContratos = () => {
     return result;
   }, [
     contratosVisiveis,
+    daMatricula,
     search,
     filtros,
     sortColumn,
@@ -287,7 +324,7 @@ const RentingContratos = () => {
       formatDateTime(c.data_fim),
       getClienteNome(c.cliente_id),
       getCondutorNome(c.id),
-      CONTRATO_ESTADO_OP_LABELS[c.estado_operacional],
+      c.substituido_em ? 'Substituído' : CONTRATO_ESTADO_OP_LABELS[c.estado_operacional],
       CONTRATO_ESTADO_FIN_LABELS[c.estado_financeiro],
       formatCurrency(getContratoTotal(c)),
     ]);
@@ -377,6 +414,13 @@ const RentingContratos = () => {
             onClear={() => setFiltros(FILTROS_INICIAIS)}
           />
 
+          {erroMatricula && (
+            <div className="px-4 py-2 border-b border-border/50 bg-destructive/10 text-destructive text-xs">
+              Não foi possível procurar os contratos antigos desta matrícula:{' '}
+              {erroMatricula.message}
+            </div>
+          )}
+
           {atHardLimit && (
             <div className="px-4 py-2 border-b border-border/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs">
               Mostrando os primeiros {HARD_LIMIT} contratos. Refine os filtros para ver mais.
@@ -385,7 +429,12 @@ const RentingContratos = () => {
 
           <ContratosTabela
             contratos={pageItems}
-            isLoading={isLoading || (ambito.activo && aCarregarAmbito)}
+            isLoading={
+              isLoading ||
+              (ambito.activo && aCarregarAmbito) ||
+              (pageItems.length === 0 &&
+                (aPesquisarMatricula || termoMatricula !== termoPesquisado))
+            }
             totalSemFiltros={contratos.length}
             sortColumn={sortColumn}
             sortDir={sortDir}

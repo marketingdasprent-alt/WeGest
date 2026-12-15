@@ -29,7 +29,7 @@ export interface UseContratosRentingOptions {
   enabled?: boolean;
 }
 
-const SELECT_COLUMNS = `
+export const CONTRATO_SELECT_COLUMNS = `
   id, org_id, codigo,
   reserva_id,
   cliente_id,
@@ -60,6 +60,23 @@ const SELECT_COLUMNS = `
   deleted_at, created_by, updated_by, created_at, updated_at
 `;
 
+/** Junta a cada contrato o total em tempo real da view `contrato_renting_totais`. */
+export async function juntarTotais<T extends ContratoRenting>(contratos: T[]): Promise<T[]> {
+  if (contratos.length === 0) return contratos;
+  const ids = contratos.map((c) => c.id);
+  const { data: totais, error } = await supabase
+    .from('contrato_renting_totais')
+    .select('contrato_id, total')
+    .in('contrato_id', ids);
+  if (error) throw error;
+  const totalById = new Map<string, number | null>();
+  (totais ?? []).forEach((t) => {
+    const row = t as { contrato_id: string | null; total: number | null };
+    if (row.contrato_id) totalById.set(row.contrato_id, row.total);
+  });
+  return contratos.map((c) => ({ ...c, total_calculado: totalById.get(c.id) ?? null }));
+}
+
 export function useContratosRenting(options: UseContratosRentingOptions = {}) {
   const {
     estadoOperacional,
@@ -84,7 +101,7 @@ export function useContratosRenting(options: UseContratosRentingOptions = {}) {
     queryFn: async (): Promise<ContratoRenting[]> => {
       let q = supabase
         .from('contratos_renting')
-        .select(SELECT_COLUMNS)
+        .select(CONTRATO_SELECT_COLUMNS)
         .is('deleted_at', null)
         .is('substituido_em', null)
         .order('data_inicio', { ascending: false })
@@ -97,21 +114,7 @@ export function useContratosRenting(options: UseContratosRentingOptions = {}) {
 
       const { data, error } = await q;
       if (error) throw error;
-      const contratos = (data ?? []) as unknown as ContratoRenting[];
-      if (contratos.length === 0) return contratos;
-
-      const ids = contratos.map((c) => c.id);
-      const { data: totais, error: errTotais } = await supabase
-        .from('contrato_renting_totais')
-        .select('contrato_id, total')
-        .in('contrato_id', ids);
-      if (errTotais) throw errTotais;
-      const totalById = new Map<string, number | null>();
-      (totais ?? []).forEach((t) => {
-        const row = t as { contrato_id: string | null; total: number | null };
-        if (row.contrato_id) totalById.set(row.contrato_id, row.total);
-      });
-      return contratos.map((c) => ({ ...c, total_calculado: totalById.get(c.id) ?? null }));
+      return juntarTotais((data ?? []) as unknown as ContratoRenting[]);
     },
     placeholderData: keepPreviousData,
     staleTime: 30_000,
@@ -220,7 +223,7 @@ export function useContratoRenting(id: string | null | undefined) {
       if (!id) return null;
       const { data, error } = await supabase
         .from('contratos_renting')
-        .select(SELECT_COLUMNS)
+        .select(CONTRATO_SELECT_COLUMNS)
         .eq('id', id)
         .is('deleted_at', null)
         .maybeSingle();
@@ -292,7 +295,7 @@ export function useCreateContratoRenting() {
       const { data, error } = await supabase
         .from('contratos_renting')
         .insert(semCodigo<'contratos_renting'>(payload))
-        .select(SELECT_COLUMNS)
+        .select(CONTRATO_SELECT_COLUMNS)
         .single();
       if (error) throw error;
       return data as unknown as ContratoRenting;
@@ -333,7 +336,7 @@ export function useUpdateContratoRenting() {
         .from('contratos_renting')
         .update(patch)
         .eq('id', id)
-        .select(SELECT_COLUMNS)
+        .select(CONTRATO_SELECT_COLUMNS)
         .single();
       if (error) throw error;
       return data as unknown as ContratoRenting;
@@ -1187,7 +1190,7 @@ export function useContratoVersoes(contratoId: string | null | undefined) {
       const buscarPorId = async (id: string): Promise<ContratoRenting | null> => {
         const { data, error } = await supabase
           .from('contratos_renting')
-          .select(SELECT_COLUMNS)
+          .select(CONTRATO_SELECT_COLUMNS)
           .eq('id', id)
           .maybeSingle();
         if (error) throw error;
@@ -1212,7 +1215,7 @@ export function useContratoVersoes(contratoId: string | null | undefined) {
       for (;;) {
         const { data, error } = await supabase
           .from('contratos_renting')
-          .select(SELECT_COLUMNS)
+          .select(CONTRATO_SELECT_COLUMNS)
           .eq('contrato_anterior_id', cursorFrente)
           .limit(1)
           .maybeSingle();
