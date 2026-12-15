@@ -113,6 +113,18 @@ export function ViaturasFiltrosBarra({
           options={opcoes.dua}
           onChange={(v) => onFiltro('dua', v)}
         />
+        <FiltroChip
+          label="Inspeção"
+          value={filtros.inspecao}
+          options={opcoes.inspecao}
+          onChange={(v) => onFiltro('inspecao', v)}
+        />
+        <FiltroChip
+          label="Seguro"
+          value={filtros.seguro}
+          options={opcoes.seguro}
+          onChange={(v) => onFiltro('seguro', v)}
+        />
         {temCategorias && (
           <FiltroChip
             label="Categoria"

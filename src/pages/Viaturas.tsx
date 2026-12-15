@@ -111,6 +111,8 @@ export default function Viaturas() {
   const [combustivelFilter, setCombustivelFilter] = filtroNoUrl('combustivel', 'all');
   const [tipoFilter, setTipoFilter] = filtroNoUrl('tipo', 'all');
   const [duaFilter, setDuaFilter] = filtroNoUrl('dua', 'all');
+  const [inspecaoFilter, setInspecaoFilter] = filtroNoUrl('inspecao', 'all');
+  const [seguroFilter, setSeguroFilter] = filtroNoUrl('seguro', 'all');
   const [sortField] = filtroNoUrl('sort', 'matricula');
   const [sortDirRaw] = filtroNoUrl('dir', 'asc');
   const sortDir = sortDirRaw as 'asc' | 'desc';
@@ -126,14 +128,25 @@ export default function Viaturas() {
     categoriaFilter !== 'all' ||
     combustivelFilter !== 'all' ||
     tipoFilter !== 'all' ||
-    duaFilter !== 'all';
+    duaFilter !== 'all' ||
+    inspecaoFilter !== 'all' ||
+    seguroFilter !== 'all';
 
   // Uma só alteração faz o histórico desfazer toda a limpeza de filtros de uma vez.
   const limparFiltros = () =>
     setSearchParams(
       (anterior) => {
         const proximo = new URLSearchParams(anterior);
-        for (const chave of ['search', 'status', 'categoria', 'combustivel', 'tipo', 'dua']) {
+        for (const chave of [
+          'search',
+          'status',
+          'categoria',
+          'combustivel',
+          'tipo',
+          'dua',
+          'inspecao',
+          'seguro',
+        ]) {
           proximo.delete(chave);
         }
         return proximo;
@@ -281,8 +294,19 @@ export default function Viaturas() {
       combustivel: combustivelFilter,
       tipo: tipoFilter,
       dua: duaFilter,
+      inspecao: inspecaoFilter,
+      seguro: seguroFilter,
     }),
-    [searchTerm, statusFilter, categoriaFilter, combustivelFilter, tipoFilter, duaFilter]
+    [
+      searchTerm,
+      statusFilter,
+      categoriaFilter,
+      combustivelFilter,
+      tipoFilter,
+      duaFilter,
+      inspecaoFilter,
+      seguroFilter,
+    ]
   );
   const opcoesFiltros = useMemo(
     () => opcoesFiltrosViaturas(viaturasPesquisaveis, filtros, estadoDe),
@@ -309,6 +333,8 @@ export default function Viaturas() {
       categoria: setCategoriaFilter,
       combustivel: setCombustivelFilter,
       dua: setDuaFilter,
+      inspecao: setInspecaoFilter,
+      seguro: setSeguroFilter,
     })[faceta](valor);
 
   const filteredViaturas = useMemo(() => {
@@ -376,7 +402,7 @@ export default function Viaturas() {
   } = usePagination(
     filteredViaturas,
     25,
-    `${searchTerm}|${statusFilter}|${categoriaFilter}|${combustivelFilter}|${tipoFilter}|${duaFilter}`,
+    `${searchTerm}|${statusFilter}|${categoriaFilter}|${combustivelFilter}|${tipoFilter}|${duaFilter}|${inspecaoFilter}|${seguroFilter}`,
     'page'
   );
 
