@@ -11,6 +11,8 @@ const FILTROS: FiltrosViaturas = {
   combustivel: 'all',
   tipo: 'all',
   dua: 'all',
+  inspecao: 'all',
+  seguro: 'all',
 };
 const OPCOES: Record<FacetaViaturas, OpcaoFiltro[]> = {
   status: [
@@ -29,6 +31,8 @@ const OPCOES: Record<FacetaViaturas, OpcaoFiltro[]> = {
     { value: 'all', label: 'Todas', count: 10 },
     { value: 'sem', label: 'Sem DUA', count: 4 },
   ],
+  inspecao: [{ value: 'all', label: 'Todas', count: 10 }],
+  seguro: [{ value: 'all', label: 'Todas', count: 10 }],
 };
 
 const montar = (mudar: Partial<Parameters<typeof ViaturasFiltrosBarra>[0]> = {}) => {

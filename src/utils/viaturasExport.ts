@@ -133,15 +133,16 @@ export async function exportViaturasPdf(viaturas: ViaturaExport[]): Promise<void
 
   // ── COLUNAS ─────────────────────────────────────────────
   const colunas: Coluna[] = [
-    { label: 'MATRÍCULA', x: marginL, w: 26, get: (v) => v.matricula },
-    { label: 'MARCA / MODELO', x: 42, w: 52, get: (v) => `${v.marca} ${v.modelo}`.trim() },
-    { label: 'ANO', x: 96, w: 14, get: (v) => (v.ano ? String(v.ano) : '—') },
-    { label: 'CATEGORIA', x: 112, w: 26, get: (v) => v.categoria || '—' },
-    { label: 'COMBUSTÍVEL', x: 140, w: 26, get: (v) => v.combustivel || '—' },
-    { label: 'ESTADO', x: 168, w: 26, get: (v) => estadoLabel(v) },
-    { label: 'KM', x: 196, w: 22, get: (v) => kmLabel(v) },
-    { label: 'TIPO', x: 220, w: 34, get: (v) => v.viatura_tipos?.nome || '—' },
-    { label: 'INSPEÇÃO', x: 256, w: 27, get: (v) => PT_DATE(v.inspecao_validade) || '—' },
+    { label: 'MATRÍCULA', x: marginL, w: 24, get: (v) => v.matricula },
+    { label: 'MARCA / MODELO', x: 40, w: 46, get: (v) => `${v.marca} ${v.modelo}`.trim() },
+    { label: 'ANO', x: 88, w: 12, get: (v) => (v.ano ? String(v.ano) : '—') },
+    { label: 'CATEGORIA', x: 102, w: 22, get: (v) => v.categoria || '—' },
+    { label: 'COMBUSTÍVEL', x: 126, w: 22, get: (v) => v.combustivel || '—' },
+    { label: 'ESTADO', x: 150, w: 24, get: (v) => estadoLabel(v) },
+    { label: 'KM', x: 176, w: 18, get: (v) => kmLabel(v) },
+    { label: 'TIPO', x: 196, w: 30, get: (v) => v.viatura_tipos?.nome || '—' },
+    { label: 'INSPEÇÃO', x: 228, w: 24, get: (v) => PT_DATE(v.inspecao_validade) || '—' },
+    { label: 'SEGURO', x: 254, w: 24, get: (v) => PT_DATE(v.seguro_validade) || '—' },
   ];
 
   const colHeaderH = 9;

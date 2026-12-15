@@ -1,5 +1,7 @@
 import { ESTADOS_EM_USO } from '@/lib/viaturas';
-import { alertasDocumentos } from '@/utils/documentosViatura';
+import { differenceInCalendarDays, parseISO } from 'date-fns';
+
+import { alertasDocumentos, DIAS_AVISO_DOCUMENTOS } from '@/utils/documentosViatura';
 
 /** Filtros da página Viaturas (vivem no URL). 'all' = sem filtro. */
 export interface FiltrosViaturas {
@@ -10,9 +12,13 @@ export interface FiltrosViaturas {
   tipo: string;
   /** 'com' | 'sem' — DUA anexado na ficha. */
   dua: string;
+  /** Validade da inspeção: 'em_dia' | 'a_vencer' | 'vencido' | 'sem_data'. */
+  inspecao: string;
+  /** Validade do seguro: os mesmos valores da inspeção. */
+  seguro: string;
 }
 
-export type FacetaViaturas = 'status' | 'categoria' | 'combustivel' | 'dua';
+export type FacetaViaturas = 'status' | 'categoria' | 'combustivel' | 'dua' | 'inspecao' | 'seguro';
 
 export interface ViaturaFiltravel {
   matricula?: string | null;
@@ -62,6 +68,30 @@ const OPCOES_DUA: readonly OpcaoFiltro[] = [
   { value: 'sem', label: 'Sem DUA' },
   { value: 'com', label: 'Com DUA' },
 ];
+
+const OPCOES_VALIDADE: readonly OpcaoFiltro[] = [
+  { value: 'all', label: 'Todas' },
+  { value: 'em_dia', label: 'Em dia' },
+  { value: 'a_vencer', label: `A vencer (${DIAS_AVISO_DOCUMENTOS} dias)` },
+  { value: 'vencido', label: 'Vencido' },
+  { value: 'sem_data', label: 'Sem data' },
+];
+
+/** Situação de uma validade (inspeção ou seguro), com o mesmo prazo de aviso da Frota. */
+export function situacaoValidade(
+  data: string | null | undefined,
+  hoje: Date = new Date()
+): 'em_dia' | 'a_vencer' | 'vencido' | 'sem_data' {
+  if (!data) return 'sem_data';
+  const dias = differenceInCalendarDays(parseISO(data), hoje);
+  if (Number.isNaN(dias)) return 'sem_data';
+  if (dias < 0) return 'vencido';
+  if (dias <= DIAS_AVISO_DOCUMENTOS) return 'a_vencer';
+  return 'em_dia';
+}
+
+const passaValidade = (data: string | null | undefined, filtro: string | undefined) =>
+  !filtro || filtro === 'all' || situacaoValidade(data) === filtro;
 
 const COMBUSTIVEIS: Record<string, string> = {
   eletrico: 'Elétrico',
@@ -172,6 +202,8 @@ export function filtrarViaturas<V extends ViaturaFiltravel>(
     )
       return false;
     if (ignorar !== 'dua' && !passaDua(v, f.dua)) return false;
+    if (ignorar !== 'inspecao' && !passaValidade(v.inspecao_validade, f.inspecao)) return false;
+    if (ignorar !== 'seguro' && !passaValidade(v.seguro_validade, f.seguro)) return false;
     // Um tipo específico exclui slots; o filtro slot é uma categoria própria.
     if (f.tipo === 'slot') return !!v.is_slot;
     if (f.tipo !== 'all') return !v.is_slot && v.tipo_id === f.tipo;
@@ -226,9 +258,20 @@ export function opcoesFiltrosViaturas<V extends ViaturaFiltravel>(
     count: foraDoDua.filter((v) => passaDua(v, o.value)).length,
   }));
 
+  const opcoesValidade = (faceta: 'inspecao' | 'seguro') => {
+    const base = filtrarViaturas(viaturas, f, estadoDe, faceta);
+    const data = (v: V) => (faceta === 'inspecao' ? v.inspecao_validade : v.seguro_validade);
+    return OPCOES_VALIDADE.map((o) => ({
+      ...o,
+      count: base.filter((v) => passaValidade(data(v), o.value)).length,
+    }));
+  };
+
   return {
     status: estados,
     dua,
+    inspecao: opcoesValidade('inspecao'),
+    seguro: opcoesValidade('seguro'),
     combustivel: opcoesDeGrupos(
       contarGrupos(filtrarViaturas(viaturas, f, estadoDe, 'combustivel'), (v) =>
         grupoCombustivel(v.combustivel)

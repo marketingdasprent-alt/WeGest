@@ -33,6 +33,8 @@ const SEM_FILTROS: FiltrosViaturas = {
   combustivel: 'all',
   tipo: 'all',
   dua: 'all',
+  inspecao: 'all',
+  seguro: 'all',
 };
 const f = (mudar: Partial<FiltrosViaturas>) => ({ ...SEM_FILTROS, ...mudar });
 
