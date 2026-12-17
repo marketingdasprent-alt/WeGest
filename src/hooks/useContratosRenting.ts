@@ -666,10 +666,30 @@ export function useFecharContrato() {
         .limit(1);
       if (errExistente) throw errExistente;
 
-      const { error: errEvento } = existente?.[0]
-        ? await supabase.from('calendario_eventos').update(evento).eq('id', existente[0].id)
-        : await supabase.from('calendario_eventos').insert({ ...evento, criado_por: userId });
-      if (errEvento) throw errEvento;
+      let eventoGravado = false;
+      if (existente?.[0]) {
+        const { data: alterados, error: errAlterar } = await supabase
+          .from('calendario_eventos')
+          .update(evento)
+          .eq('id', existente[0].id)
+          .select('id');
+        if (errAlterar) throw errAlterar;
+        // A RLS recusa sem erro (zero linhas) a quem não criou o evento nem edita
+        // o calendário — e a data escolhida perdia-se. Aí grava-se um novo.
+        eventoGravado = (alterados?.length ?? 0) > 0;
+      }
+      if (!eventoGravado) {
+        const { error: errEvento } = await supabase.from('calendario_eventos').insert({
+          ...evento,
+          // O evento recusado já ficou realizado pela trigger do fecho; o que o
+          // substitui também, senão ficava uma recolha pendente para sempre.
+          ...(existente?.[0]
+            ? { realizado_em: new Date().toISOString(), realizado_por_id: userId }
+            : {}),
+          criado_por: userId,
+        });
+        if (errEvento) throw errEvento;
+      }
 
       if (valorDivida && valorDivida > 0 && motoristaId) {
         const descricao = [
@@ -702,6 +722,7 @@ export function useFecharContrato() {
       qc.invalidateQueries({ queryKey: ['motoristas'] });
       qc.invalidateQueries({ queryKey: ['calendario', 'eventos-pendentes-renting'] });
       qc.invalidateQueries({ queryKey: ['renting', 'contrato-extras'] });
+      qc.invalidateQueries({ queryKey: ['contrato-historico'] });
       toast(resolveFechoContratoToast(fechouAgora));
     },
     onError: (error: unknown) => {
@@ -927,6 +948,7 @@ export function useReverterFecho() {
       qc.invalidateQueries({ queryKey: ['calendario-eventos'] });
       qc.invalidateQueries({ queryKey: ['calendario', 'eventos-pendentes-renting'] });
       qc.invalidateQueries({ queryKey: ['calendario-evento-pendente'] });
+      qc.invalidateQueries({ queryKey: ['contrato-historico'] });
       toast({
         title: 'Fecho revertido',
         description: 'O contrato voltou a "Em curso" — a recolha volta a ficar pendente.',
