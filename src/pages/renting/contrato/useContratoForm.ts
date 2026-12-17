@@ -28,6 +28,7 @@ import {
 } from '@/hooks/useContratosRenting';
 import { useEstacoes } from '@/hooks/useEstacoes';
 import { tipoRealizacaoPendenteEsperada } from './realizacaoPendente';
+import { CAMPOS_CONGELADOS_AO_FATURAR, temValoresCongelados } from './valoresFaturados';
 import { useOrgDefinicoes, ivaParaModalidade } from '@/hooks/useOrgDefinicoes';
 import { useRentingCoberturas } from '@/hooks/useRentingCoberturas';
 import { useRentingExtras } from '@/hooks/useRentingExtras';
@@ -222,6 +223,7 @@ export function useContratoForm(): UseContratoFormReturn {
   const { data: modelosElegiveisTvde } = useModelosElegiveisTvde();
   const { data: orgDefinicoes } = useOrgDefinicoes();
   const { data: contrato, isLoading: loadingContrato } = useContratoRenting(id ?? null);
+  const valoresCongelados = isEdit && temValoresCongelados(contrato?.estado_financeiro);
   const { data: vizinhos } = useContratoVizinhos(contrato?.codigo ?? null);
 
   // ── Reserva associada ──────────────────────────────────────────
@@ -451,6 +453,11 @@ export function useContratoForm(): UseContratoFormReturn {
         },
         opcoesReset
       );
+      // O auto-preenchimento feito antes de faturar ficou marcado como editado e
+      // sobrevive ao reset; repõe-se o que foi faturado, senão a BD recusa o Guardar.
+      if (temValoresCongelados(contrato.estado_financeiro)) {
+        for (const campo of CAMPOS_CONGELADOS_AO_FATURAR) form.setValue(campo, contrato[campo]);
+      }
       return;
     }
     if (!isEdit && reservaFromQuery) {
@@ -724,13 +731,15 @@ export function useContratoForm(): UseContratoFormReturn {
 
   // IVA derivado do regime. Nunca é editável no formulário — sai sempre do
   // regime + taxas da organização —, mas `taxa_iva` continua a ser calculado
-  // aqui e gravado normalmente no submit.
+  // aqui e gravado normalmente no submit. Contrato faturado mantém o IVA com que
+  // foi faturado.
   useEffect(() => {
+    if (valoresCongelados) return;
     const modalidade = regime === 'tvde' ? 'tvde' : 'rent_a_car';
     form.setValue('taxa_iva', ivaParaModalidade(orgDefinicoes, modalidade), {
       shouldDirty: false,
     });
-  }, [regime, orgDefinicoes, form]);
+  }, [valoresCongelados, regime, orgDefinicoes, form]);
 
   // Auto-preenchimento km/franquia/caução ao escolher tarifa+viatura. Só
   // preenche campos ainda VAZIOS — nunca sobrescreve um valor já gravado ou
@@ -738,7 +747,7 @@ export function useContratoForm(): UseContratoFormReturn {
   // `viaturas`/`precosModeloTvde` (listas assíncronas) chegam DEPOIS da
   // hidratação inicial, apagando franquia/caução/kms negociados à parte.
   useEffect(() => {
-    if (regime === 'slot' || !tarifaIdWatch || !viaturaId) return;
+    if (valoresCongelados || regime === 'slot' || !tarifaIdWatch || !viaturaId) return;
     const via = viaturas.find((v) => v.id === viaturaId);
     if (!via?.modelo_id) return;
     const linha = precosModeloTvde.find(
@@ -752,7 +761,7 @@ export function useContratoForm(): UseContratoFormReturn {
       franquia_valor: isTvdeReg ? linha.franquia_valor : linha.franquia_valor_iva,
       caucao_valor: isTvdeReg ? linha.caucao_valor : linha.caucao_valor_iva,
     });
-  }, [tarifaIdWatch, viaturaId, regime, viaturas, precosModeloTvde, form]);
+  }, [valoresCongelados, tarifaIdWatch, viaturaId, regime, viaturas, precosModeloTvde, form]);
 
   // ── Viaturas disponíveis ──────────────────────────────────────
   const { data: viaturasOcupadas } = useViaturasOcupadasPeriodo({
