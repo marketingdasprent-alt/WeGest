@@ -153,4 +153,31 @@ describe('useFecharContrato — ordem e idempotência', () => {
     expect(chains.calendario_eventos.update).toHaveBeenCalledTimes(1);
     expect(chains.calendario_eventos.eq).toHaveBeenCalledWith('id', 'ev-1');
   });
+
+  it('se a RLS não deixar alterar o evento existente, cria outro com a data escolhida', async () => {
+    const { chains } = montarSupabase({
+      ...base,
+      calendario_eventos: { data: [{ id: 'ev-1' }], error: null },
+    });
+    // Alteração recusada pela RLS: sem erro, mas com zero linhas.
+    const update = vi.fn(() => ({
+      eq: vi.fn(() => ({ select: vi.fn().mockResolvedValue({ data: [], error: null }) })),
+    }));
+    supabase.from('calendario_eventos');
+    chains.calendario_eventos.update = update as never;
+
+    const { result } = renderHook(() => useFecharContrato(), { wrapper: wrapper() });
+    await result.current.mutateAsync({ ...args, recolha: undefined });
+
+    expect(update).toHaveBeenCalledTimes(1);
+    // Sem recolha registada: tem de nascer realizado, não pendente para sempre.
+    expect(chains.calendario_eventos.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data_inicio: args.dataEvento,
+        criado_por: 'user-1',
+        realizado_em: expect.any(String),
+        realizado_por_id: 'user-1',
+      })
+    );
+  });
 });

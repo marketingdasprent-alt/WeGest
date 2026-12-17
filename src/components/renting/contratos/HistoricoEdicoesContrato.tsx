@@ -7,6 +7,7 @@ import {
   type ContratoHistoricoEvento,
   type ContratoHistoricoEventoTipo,
 } from '@/hooks/useContratoHistorico';
+import { useDataFechoContrato } from '@/hooks/useDataFechoContrato';
 
 interface Props {
   contratoId: string;
@@ -45,6 +46,7 @@ const ORDEM_MARCOS: Array<keyof typeof MARCO_META> = [
  */
 export function HistoricoEdicoesContrato({ contratoId }: Props) {
   const { data: eventos, isLoading } = useContratoHistorico(contratoId);
+  const { data: dataFecho } = useDataFechoContrato(contratoId);
 
   const porTipo = (tipo: string): ContratoHistoricoEvento | undefined =>
     (eventos ?? []).find((e) => e.evento_tipo === tipo);
@@ -69,6 +71,8 @@ export function HistoricoEdicoesContrato({ contratoId }: Props) {
               let ev = porTipo(tipo);
               if (tipo === 'contrato_aberto' && ev && !isAberturaReal(ev)) ev = undefined;
               const { label, Icon } = MARCO_META[tipo];
+              // No fecho manda a data em que o contrato acabou, não a do registo.
+              const dataReal = tipo === 'contrato_fechado' ? dataFecho : null;
               return (
                 <div key={tipo} className="flex items-start gap-2">
                   <Icon className="h-3.5 w-3.5 mt-0.5 shrink-0 text-muted-foreground" />
@@ -78,7 +82,14 @@ export function HistoricoEdicoesContrato({ contratoId }: Props) {
                       <span className="text-foreground">
                         <span className="font-medium">{ev.ator_nome ?? 'Desconhecido'}</span>
                         {' — '}
-                        <span className="tabular-nums">{fmtDataHora(ev.criado_em)}</span>
+                        <span className="tabular-nums">
+                          {fmtDataHora(dataReal ?? ev.criado_em)}
+                        </span>
+                        {dataReal && (
+                          <span className="block text-xs text-muted-foreground tabular-nums">
+                            {`Registado em ${fmtDataHora(ev.criado_em)}`}
+                          </span>
+                        )}
                       </span>
                     ) : (
                       <span className="text-muted-foreground/70 italic">sem registo</span>
