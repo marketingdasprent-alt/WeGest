@@ -69,3 +69,38 @@ describe('NovaFaturaDialog — leitura do cliente antes de gravar', () => {
     expect(emitirMutate).not.toHaveBeenCalled();
   });
 });
+
+describe('NovaFaturaDialog — inserir linha', () => {
+  it('o botão fica depois da última linha e continua à vista ao inserir', async () => {
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <NovaFaturaDialog
+            open
+            onOpenChange={() => {}}
+            alvo={{ tipo: 'contrato', id: 'ct-1', orgId: 'org-1', codigoLabel: 'Contrato #1' }}
+            destinatario={{ id: 'cli-1', nome: 'Cliente Um' }}
+            onCriada={() => {}}
+          />
+        </QueryClientProvider>
+      );
+
+      const botao = screen.getByRole('button', { name: 'Inserir linha' });
+      fireEvent.click(botao);
+
+      const descricoes = screen.getAllByPlaceholderText('Descrição');
+      expect(descricoes).toHaveLength(2);
+      expect(
+        descricoes[1].compareDocumentPosition(botao) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+      expect((scrollIntoView.mock.contexts[0] as HTMLElement).contains(botao)).toBe(true);
+    } finally {
+      if (original) Element.prototype.scrollIntoView = original;
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+});
