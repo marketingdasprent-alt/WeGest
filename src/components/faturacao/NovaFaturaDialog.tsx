@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -148,8 +148,11 @@ export function NovaFaturaDialog({
   function patchLinha(key: string, patch: Partial<LinhaArtigo>) {
     setLinhas((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   }
+  const rodapeLinhasRef = useRef<HTMLDivElement>(null);
   function addLinha() {
     setLinhas((prev) => [...prev, novaLinha()]);
+    // A linha nova empurra o botão para baixo; sem isto saía da área visível.
+    requestAnimationFrame(() => rodapeLinhasRef.current?.scrollIntoView({ block: 'nearest' }));
   }
   function removeLinha(key: string) {
     setLinhas((prev) => (prev.length > 1 ? prev.filter((l) => l.key !== key) : prev));
@@ -490,20 +493,10 @@ export function NovaFaturaDialog({
             )}
 
             <div className="rounded-md border">
-              <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/40">
+              <div className="px-3 py-2 border-b bg-muted/40">
                 <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Artigos · preços sem IVA
                 </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 gap-1"
-                  onClick={addLinha}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Inserir linha
-                </Button>
               </div>
 
               <div className="hidden sm:grid grid-cols-[170px_1fr_120px_70px_70px_110px_36px] gap-2 px-3 py-1.5 text-[11px] font-medium uppercase text-muted-foreground border-b">
@@ -608,6 +601,19 @@ export function NovaFaturaDialog({
                     </div>
                   );
                 })}
+              </div>
+
+              <div ref={rodapeLinhasRef} className="px-3 py-2 border-t">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 w-full gap-1"
+                  onClick={addLinha}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Inserir linha
+                </Button>
               </div>
             </div>
           </div>
