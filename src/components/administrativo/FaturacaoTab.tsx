@@ -362,7 +362,9 @@ export function FaturacaoContent() {
         // aqui também, para os dois lados não ficarem diferentes.
         const noProvider = await anularNotaCreditoNoProvider(row.notaCreditoId, motivo);
         if (!noProvider.ok) {
-          toast.error(`Não foi possível anular a nota de crédito na KeyInvoice: ${noProvider.error}`);
+          toast.error(
+            `Não foi possível anular a nota de crédito na KeyInvoice: ${noProvider.error}`
+          );
           return;
         }
         const { error } = await supabase
@@ -370,7 +372,9 @@ export function FaturacaoContent() {
           .update({ estado: 'anulado', motivo: motivoFinal })
           .eq('id', row.notaCreditoId);
         if (error) throw error;
-        toast.success('Nota de crédito anulada (também no programa de faturação, quando lá emitida).');
+        toast.success(
+          'Nota de crédito anulada (também no programa de faturação, quando lá emitida).'
+        );
       }
       setReloadToken((t) => t + 1);
       setAnularRow(null);

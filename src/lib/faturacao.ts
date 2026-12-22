@@ -304,8 +304,10 @@ export async function anularNotaCreditoNoProvider(
     FN,
     { body: { action: 'void_document', invoice_id: inv.id, motivo } }
   );
-  if (error) return { ok: false, error: error.message || 'Falha a contactar o serviço de faturação.' };
-  if (!data?.success) return { ok: false, error: data?.error || 'O programa de faturação recusou.' };
+  if (error)
+    return { ok: false, error: error.message || 'Falha a contactar o serviço de faturação.' };
+  if (!data?.success)
+    return { ok: false, error: data?.error || 'O programa de faturação recusou.' };
   return { ok: true };
 }
 

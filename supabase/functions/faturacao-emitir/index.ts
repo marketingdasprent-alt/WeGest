@@ -881,7 +881,8 @@ serve(async (req) => {
         .eq('org_id', orgId)
         .maybeSingle();
       if (invErr) throw new Error(`Falha a ler o documento: ${invErr.message}`);
-      if (!inv) return json({ success: false, error: 'Documento não encontrado nesta organização.' });
+      if (!inv)
+        return json({ success: false, error: 'Documento não encontrado nesta organização.' });
       if (inv.tipo !== 'NC') {
         return json({ success: false, error: 'Só é possível anular notas de crédito por aqui.' });
       }
@@ -889,7 +890,10 @@ serve(async (req) => {
 
       const { provider, cfg, documento } = await getConfigDoDocumento(req, payload, {});
       if (!documento.provider_doctype || !documento.provider_docnum) {
-        return json({ success: false, error: 'O documento não tem número no programa de faturação.' });
+        return json({
+          success: false,
+          error: 'O documento não tem número no programa de faturação.',
+        });
       }
       const adapter = pickAdapter(provider);
       if (!adapter.voidDocument) {
@@ -913,7 +917,11 @@ serve(async (req) => {
         .eq('id', inv.id)
         .eq('org_id', orgId);
       if (updErr) {
-        console.error('[faturacao-emitir] NC anulada no provider mas invoices não atualizada:', updErr.message, { invoice_id: inv.id });
+        console.error(
+          '[faturacao-emitir] NC anulada no provider mas invoices não atualizada:',
+          updErr.message,
+          { invoice_id: inv.id }
+        );
       }
       return json({ success: true });
     } catch (e) {
