@@ -43,7 +43,8 @@
 //   'consultar_documento' — lê na KeyInvoice o total de uma FT/FR e o que já foi creditado
 //              (teto das notas de crédito). Só leitura. Body: { cobranca_id?, documento_referencia }
 //   'pdf'    — devolve o PDF (base64). Body: { invoice_id, provider_doctype?, provider_docnum?, serie?, signed? }
-//   'void_document' — anula no provider uma Nota de Crédito já emitida. Body: { invoice_id, motivo }
+//   'void_document' — anula uma Nota de Crédito já emitida (na KeyInvoice com uma Nota de
+//              Débito do mesmo valor, ligada a ela). Body: { invoice_id, motivo }
 //              PDF, 'void_receipt' e 'void_document' usam a integração gravada na fatura
 //              (invoices.integracao_id) — ver getConfigDoDocumento.
 // ============================================================
@@ -53,6 +54,13 @@ import { keyInvoiceProvider } from './providers/keyinvoice.ts';
 import { primaveraProvider } from './providers/primavera.ts';
 import type { Cliente, EmitInput, FaturacaoProvider, Item, ProviderConfig } from './types.ts';
 import { EmissaoAmbiguaError } from './types.ts';
+import {
+  eMarcaAnulacao,
+  marcaAnulacao,
+  notaDebitoDaAnulacao,
+  podeIniciarAnulacao,
+  totalNotaDebitoBate,
+} from '../_shared/faturacao/notaDebito.ts';
 import {
   configDaLinha,
   eVariasLinhas,
@@ -860,10 +868,18 @@ serve(async (req) => {
   }
 
   // ── void_document (anula uma Nota de Crédito já emitida no provider) ──
-  // Antes, anular a NC no WeGest deixava-a ativa na KeyInvoice (22/12/2026).
-  // O documento vem sempre da tabela invoices (filtrada pela org do chamador),
-  // nunca de números enviados pelo ecrã. Só NC: anular FT/FR tem outro fluxo.
+  // Antes, anular a NC no WeGest deixava-a ativa na KeyInvoice (22/12/2026). A API
+  // da KeyInvoice não anula NC: emite-se uma Nota de Débito do mesmo valor, ligada
+  // a ela (adapter.voidDocument). O documento vem sempre da tabela invoices
+  // (filtrada pela org do chamador), nunca de números enviados pelo ecrã. Só NC.
   if (payload.action === 'void_document') {
+    // Trinco em invoices.erro_msg: dois pedidos à mesma NC não emitem duas ND.
+    let trinco: {
+      invoiceId: string;
+      orgId: string;
+      marca: string;
+      anterior: string | null;
+    } | null = null;
     try {
       const motivo = (payload.motivo ?? '').trim();
       if (!payload.invoice_id) {
@@ -876,7 +892,7 @@ serve(async (req) => {
       if (!orgId) return json({ success: false, error: 'Organização não identificada.' });
       const { data: inv, error: invErr } = await serviceClient()
         .from('invoices')
-        .select('id, tipo, status')
+        .select('id, tipo, status, erro_msg, observacoes, raw_response')
         .eq('id', payload.invoice_id)
         .eq('org_id', orgId)
         .maybeSingle();
@@ -886,7 +902,21 @@ serve(async (req) => {
       if (inv.tipo !== 'NC') {
         return json({ success: false, error: 'Só é possível anular notas de crédito por aqui.' });
       }
-      if (inv.status === 'anulada') return json({ success: true, ja_anulada: true });
+      if (inv.status === 'anulada') {
+        return json({
+          success: true,
+          ja_anulada: true,
+          nota_debito: notaDebitoDaAnulacao(inv.raw_response),
+        });
+      }
+      if (inv.status !== 'emitida') {
+        return json({
+          success: false,
+          error: 'Esta nota de crédito não está emitida no programa de faturação.',
+        });
+      }
+      const livre = podeIniciarAnulacao(inv.erro_msg, new Date());
+      if (!livre.pode) return json({ success: false, error: livre.erro });
 
       const { provider, cfg, documento } = await getConfigDoDocumento(req, payload, {});
       if (!documento.provider_doctype || !documento.provider_docnum) {
@@ -902,7 +932,47 @@ serve(async (req) => {
           error: 'Este programa de faturação não permite anular por aqui. Anule o documento lá.',
         });
       }
-      await adapter.voidDocument(
+
+      // Compare-and-swap: só avança quem trocar o erro_msg que leu pela sua marca.
+      const marca = marcaAnulacao('em_curso', new Date());
+      let claim = serviceClient()
+        .from('invoices')
+        .update({ erro_msg: marca })
+        .eq('id', inv.id)
+        .eq('org_id', orgId)
+        .eq('status', 'emitida');
+      claim =
+        inv.erro_msg == null ? claim.is('erro_msg', null) : claim.eq('erro_msg', inv.erro_msg);
+      const { data: ganho, error: claimErr } = await claim.select('id').maybeSingle();
+      if (claimErr) throw new Error(`Falha a reservar a anulação: ${claimErr.message}`);
+      if (!ganho) {
+        const { data: agora } = await serviceClient()
+          .from('invoices')
+          .select('status, raw_response')
+          .eq('id', inv.id)
+          .eq('org_id', orgId)
+          .maybeSingle();
+        if (agora?.status === 'anulada') {
+          return json({
+            success: true,
+            ja_anulada: true,
+            nota_debito: notaDebitoDaAnulacao(agora.raw_response),
+          });
+        }
+        return json({
+          success: false,
+          error:
+            'Esta nota de crédito já está a ser anulada. Aguarde um momento e atualize a página.',
+        });
+      }
+      trinco = {
+        invoiceId: inv.id,
+        orgId,
+        marca,
+        anterior: eMarcaAnulacao(inv.erro_msg) ? null : (inv.erro_msg ?? null),
+      };
+
+      const nd = await adapter.voidDocument(
         {
           doctype: documento.provider_doctype,
           docnum: documento.provider_docnum,
@@ -911,24 +981,89 @@ serve(async (req) => {
         },
         cfg
       );
+
+      // A ND existe: daqui em diante a NC fica anulada, aconteça o que acontecer.
+      const anulacao = {
+        nota_debito: {
+          doctype: nd.doctype,
+          serie: nd.serie,
+          docnum: nd.docnum,
+          numero: nd.numero,
+          total: nd.total,
+          ja_existia: nd.jaExistia,
+        },
+        total_nc: nd.totalOriginal,
+        motivo,
+        em: new Date().toISOString(),
+      };
+      const rawAnterior =
+        inv.raw_response && typeof inv.raw_response === 'object' && !Array.isArray(inv.raw_response)
+          ? (inv.raw_response as Record<string, unknown>)
+          : { original: inv.raw_response ?? null };
+      const nota = `Anulada pela Nota de Débito ${nd.numero}: ${motivo}`;
       const { error: updErr } = await serviceClient()
         .from('invoices')
-        .update({ status: 'anulada' })
+        .update({
+          status: 'anulada',
+          erro_msg: null,
+          raw_response: { ...rawAnterior, anulacao },
+          observacoes: inv.observacoes ? `${inv.observacoes} | ${nota}` : nota,
+        })
         .eq('id', inv.id)
         .eq('org_id', orgId);
+      trinco = null;
       if (updErr) {
+        // Fica a marca "em curso": ao repetir, o WeGest encontra esta ND e termina.
         console.error(
-          '[faturacao-emitir] NC anulada no provider mas invoices não atualizada:',
+          '[faturacao-emitir] Nota de Débito emitida mas invoices não atualizada:',
           updErr.message,
-          { invoice_id: inv.id }
+          { invoice_id: inv.id, nota_debito: nd.numero }
         );
       }
-      return json({ success: true });
+      return json({
+        success: true,
+        nota_debito: nd.numero,
+        total: nd.total,
+        total_original: nd.totalOriginal,
+        ja_existia: nd.jaExistia,
+        ...(totalNotaDebitoBate(nd.totalOriginal, nd.total)
+          ? {}
+          : {
+              aviso:
+                `A Nota de Débito ${nd.numero} saiu com ${nd.total} € e a nota de crédito tinha ` +
+                `${nd.totalOriginal} €. Confirme na KeyInvoice.`,
+            }),
+      });
     } catch (e) {
+      const ambiguo = e instanceof EmissaoAmbiguaError;
+      if (trinco) {
+        // Duvidoso: espera antes de deixar repetir (a ND pode estar a ser criada).
+        // Recusa clara: nada foi criado, liberta já.
+        const { error: relErr } = await serviceClient()
+          .from('invoices')
+          .update({
+            erro_msg: ambiguo ? marcaAnulacao('por_confirmar', new Date()) : trinco.anterior,
+          })
+          .eq('id', trinco.invoiceId)
+          .eq('org_id', trinco.orgId)
+          .eq('erro_msg', trinco.marca);
+        if (relErr) {
+          console.error('[faturacao-emitir] falha a libertar a anulação:', relErr.message, {
+            invoice_id: trinco.invoiceId,
+          });
+        }
+      }
       console.error('[faturacao-emitir] void_document falhou:', (e as Error).message, {
         invoice_id: payload.invoice_id ?? null,
+        ambiguo,
       });
-      return json({ success: false, error: (e as Error).message });
+      return json({
+        success: false,
+        error: ambiguo
+          ? 'A KeyInvoice não confirmou se a Nota de Débito ficou criada. Tente de novo daqui a ' +
+            '2 minutos: o WeGest verifica primeiro e não cria uma segunda.'
+          : (e as Error).message,
+      });
     }
   }
 

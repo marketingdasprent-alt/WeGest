@@ -64,13 +64,28 @@ export interface VoidReceiptInput {
   docseries?: string;
 }
 
-/** Identifica um documento já emitido (ex.: Nota de Crédito), para o anular no
- *  provider (setDocumentVoid no KeyInvoice). O motivo fica registado lá. */
+/** Identifica uma Nota de Crédito já emitida, para a anular no provider. O motivo
+ *  fica registado lá. */
 export interface VoidDocumentInput {
   doctype: string;
   docnum: string;
   docseries?: string;
   motivo: string;
+}
+
+/** Documento que o provider emitiu para anular a NC (na KeyInvoice, uma Nota de Débito). */
+export interface DocumentoDeAnulacao {
+  doctype: string;
+  serie: string;
+  docnum: string;
+  /** Número completo, ex.: "8 53/1". */
+  numero: string;
+  /** Total com IVA que o provider guardou na Nota de Débito. */
+  total: number | null;
+  /** Total com IVA da NC anulada, para confirmar que batem. */
+  totalOriginal: number | null;
+  /** A Nota de Débito já existia (anulação repetida): não se emitiu outra. */
+  jaExistia: boolean;
 }
 
 /**
@@ -125,9 +140,11 @@ export interface FaturacaoProvider {
   pdf(input: PdfInput, cfg: ProviderConfig): Promise<string>;
   /** Anula um Recibo já emitido (reverte a liquidação real no provider). Lança em caso de falha. */
   voidReceipt(input: VoidReceiptInput, cfg: ProviderConfig): Promise<void>;
-  /** Anula um documento já emitido (ex.: Nota de Crédito). Opcional: sem ele o
-   *  documento tem de ser anulado à mão no provider. Lança em caso de falha. */
-  voidDocument?(input: VoidDocumentInput, cfg: ProviderConfig): Promise<void>;
+  /** Anula uma Nota de Crédito já emitida e devolve o documento que o provider
+   *  emitiu para isso. Opcional: sem ele a NC tem de ser anulada à mão no provider.
+   *  Lança Error se o provider recusar (nada foi criado) e EmissaoAmbiguaError se
+   *  não der para confirmar se o documento de anulação foi criado. */
+  voidDocument?(input: VoidDocumentInput, cfg: ProviderConfig): Promise<DocumentoDeAnulacao>;
   /** Confirma se o provider tem o doctype do tipo indicado configurado (config da org OU fallback do deployment). Usado no pré-voo, antes de se aceitar criar um acordo de parcelamento. */
   hasDoctype(tipo: EmitInput['tipo'], cfg: ProviderConfig): boolean;
   /** Lê um documento já emitido no provider. Opcional: sem ele não há teto de NC pelo total do provider. Lança se não conseguir ler. */

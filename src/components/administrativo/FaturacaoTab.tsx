@@ -391,14 +391,21 @@ export function FaturacaoContent() {
           );
           return;
         }
+        const nd = noProvider.notaDebito;
         const { error } = await supabase
           .from('notas_credito')
-          .update({ estado: 'anulado', motivo: motivoFinal })
+          .update({
+            estado: 'anulado',
+            motivo: nd ? `${motivoFinal} | Nota de Débito ${nd} na KeyInvoice` : motivoFinal,
+          })
           .eq('id', row.notaCreditoId);
         if (error) throw error;
         toast.success(
-          'Nota de crédito anulada (também no programa de faturação, quando lá emitida).'
+          nd
+            ? `Nota de crédito anulada. Na KeyInvoice ficou a Nota de Débito ${nd}${noProvider.jaExistia ? ' (já existia)' : ''}.`
+            : 'Nota de crédito anulada.'
         );
+        if (noProvider.aviso) toast.warning(noProvider.aviso);
       }
       setReloadToken((t) => t + 1);
       setAnularRow(null);

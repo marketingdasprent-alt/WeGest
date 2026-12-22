@@ -274,10 +274,25 @@ export async function anularReciboNoProvider(reciboId: string): Promise<void> {
  * deve anular a NC no WeGest se ela continuar ativa no programa de faturação.
  * Devolve { ok: true } também quando a NC nunca chegou a ser emitida lá.
  */
+export interface AnulacaoNotaCreditoNoProvider {
+  ok: boolean;
+  error?: string;
+  /** Nota de Débito que anulou a NC na KeyInvoice (ex.: "8 53/1"). */
+  notaDebito?: string;
+  /** A Nota de Débito já existia de uma tentativa anterior: não se emitiu outra. */
+  jaExistia?: boolean;
+  /** Totais da ND e da NC diferentes: para confirmar na KeyInvoice. */
+  aviso?: string;
+}
+
+/**
+ * Anula no programa de faturação a NC emitida lá (na KeyInvoice, com uma Nota de
+ * Débito do mesmo valor, ligada a ela). Sem documento externo, nada a fazer lá.
+ */
 export async function anularNotaCreditoNoProvider(
   notaCreditoId: string,
   motivo: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<AnulacaoNotaCreditoNoProvider> {
   const { data: nc, error: ncErr } = await supabase
     .from('notas_credito')
     .select('cobranca_id, documento_externo_ref')
@@ -300,15 +315,23 @@ export async function anularNotaCreditoNoProvider(
   if (invErr) return { ok: false, error: invErr.message };
   if (!inv?.id) return { ok: true };
 
-  const { data, error } = await supabase.functions.invoke<{ success: boolean; error?: string }>(
-    FN,
-    { body: { action: 'void_document', invoice_id: inv.id, motivo } }
-  );
+  const { data, error } = await supabase.functions.invoke<{
+    success: boolean;
+    error?: string;
+    nota_debito?: string;
+    ja_existia?: boolean;
+    aviso?: string;
+  }>(FN, { body: { action: 'void_document', invoice_id: inv.id, motivo } });
   if (error)
     return { ok: false, error: error.message || 'Falha a contactar o serviço de faturação.' };
   if (!data?.success)
     return { ok: false, error: data?.error || 'O programa de faturação recusou.' };
-  return { ok: true };
+  return {
+    ok: true,
+    notaDebito: data.nota_debito || undefined,
+    jaExistia: data.ja_existia === true,
+    aviso: data.aviso || undefined,
+  };
 }
 
 /**

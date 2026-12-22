@@ -47,7 +47,7 @@ export function FaturacaoAlertasSection({
           <AlertDialogDescription>
             {anularRow?.docTipo === 'recibo'
               ? 'Anula o recibo e lança um anulamento na conta-corrente. Um recibo anula-se internamente — não é emitido documento fiscal.'
-              : 'Anula a nota de crédito e lança um anulamento na conta-corrente. A reversão fiscal de uma NC seria uma Nota de Débito, que não é emitida aqui.'}
+              : 'Anula a nota de crédito e lança um anulamento na conta-corrente. Se foi emitida na KeyInvoice, é lá emitida uma Nota de Débito do mesmo valor, ligada a ela: é assim que se desfaz uma nota de crédito.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-2">
@@ -66,7 +66,7 @@ export function FaturacaoAlertasSection({
           <p className="text-xs text-muted-foreground">
             {anularRow?.docTipo === 'recibo'
               ? 'Fica registado no histórico do recibo — não é enviado a ninguém por email.'
-              : 'Fica registado no histórico da nota de crédito.'}
+              : 'Fica registado no histórico da nota de crédito e nas observações da Nota de Débito.'}
           </p>
         </div>
         <AlertDialogFooter>

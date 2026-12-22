@@ -11,12 +11,21 @@ import type {
   FaturacaoProvider,
   PdfInput,
   ProviderConfig,
+  DocumentoDeAnulacao,
   VoidDocumentInput,
   VoidReceiptInput,
 } from '../types.ts';
 import { EmissaoAmbiguaError } from '../types.ts';
 import { precoParaProvider } from '../../_shared/faturacao/totais.ts';
 import { corpoInsertReceipt } from '../../_shared/faturacao/recibo.ts';
+import {
+  candidatosNotaDebito,
+  corpoNotaDebitoDeAnulacao,
+  notaDebitoAnulaNc,
+  numeroDocumentoKI,
+  type DocumentoKI,
+  type ResumoDocumentoKI,
+} from '../../_shared/faturacao/notaDebito.ts';
 import {
   mensagemArtigoRecusado,
   mensagemSemArtigo,
@@ -49,6 +58,7 @@ function resolve(cfg: ProviderConfig) {
       FT: String(dt.FT ?? env('KI_DOCTYPE_FT') ?? '4'), // Fatura
       FR: String(dt.FR ?? env('KI_DOCTYPE_FR') ?? '34'), // Fatura-Recibo
       NC: String(dt.NC ?? env('KI_DOCTYPE_NC') ?? '7'), // Nota de Crédito
+      ND: String(dt.ND ?? env('KI_DOCTYPE_ND') ?? '8'), // Nota de Débito (anula uma NC)
       // RC não entra aqui — não tem doctype próprio (ver topo do ficheiro).
     } as Record<string, string>,
     // Série por tipo (settings.docseries, ex.: { FT: 'FT26' }). Sem ela o KeyInvoice
@@ -160,6 +170,69 @@ async function lerTotalEmitido(
   docNum: string
 ): Promise<number | null> {
   return (await lerDocumento(endpoint, sid, docType, docSeries, docNum))?.grossTotal ?? null;
+}
+
+/**
+ * Nota de Débito do cliente que já anula a NC `numeroNc` (referência à NC e o mesmo
+ * total), ou null. Se não der para ver a lista, lança: sem saber, não se emite.
+ */
+async function procurarNotaDebitoDaNc(
+  endpoint: string,
+  sid: string,
+  q: {
+    doctypeND: string;
+    serieND?: string;
+    idClient: string;
+    totalNc: unknown;
+    numeroNc: string;
+  }
+): Promise<Omit<DocumentoDeAnulacao, 'totalOriginal' | 'jaExistia'> | null> {
+  const lista = await call(
+    endpoint,
+    'documentsList',
+    {
+      DocType: q.doctypeND,
+      IdClient: q.idClient,
+      ...(q.serieND ? { DocSeries: q.serieND } : {}),
+    },
+    { sid }
+  );
+  if (!ok(lista)) {
+    throw new Error(
+      `Não foi possível confirmar na KeyInvoice se a nota de crédito ${q.numeroNc} já foi anulada: ` +
+        `${lista?.ErrorMessage || 'sem resposta'}. Nada foi emitido.`
+    );
+  }
+  const docs = (lista.Data as { Documents?: ResumoDocumentoKI[] } | undefined)?.Documents;
+  for (const c of candidatosNotaDebito(docs, q.totalNc)) {
+    const doctype = String(c.DocType ?? q.doctypeND);
+    const serie = String(c.DocSeries ?? '');
+    const docnum = String(c.DocNum ?? '');
+    const lido = await call(
+      endpoint,
+      'getDocument',
+      { DocType: doctype, DocSeries: serie, DocNum: docnum },
+      { sid }
+    );
+    // Uma candidata que não se consegue ler pode ser a ND certa: sem saber, não se emite.
+    if (!ok(lido) || !lido.Data) {
+      throw new Error(
+        `Não foi possível confirmar na KeyInvoice se a nota de crédito ${q.numeroNc} já foi anulada ` +
+          `(falhou a leitura da ${numeroDocumentoKI(doctype, serie, docnum)}). Nada foi emitido.`
+      );
+    }
+    const nd = lido.Data as Record<string, unknown>;
+    if (!notaDebitoAnulaNc(nd, q.numeroNc)) continue;
+    const total = Number(nd.GrossTotal);
+    return {
+      doctype,
+      serie,
+      docnum,
+      numero: numeroDocumentoKI(doctype, serie, docnum),
+      total: Number.isFinite(total) ? total : null,
+    };
+  }
+  return null;
 }
 
 /** getTaxes -> mapa { taxa(%) : IdTax }. Tolerante a nomes de campos. */
@@ -375,25 +448,113 @@ export const keyInvoiceProvider: FaturacaoProvider = {
     }
   },
 
-  async voidDocument(input: VoidDocumentInput, cfg): Promise<void> {
-    // setDocumentVoid (API 5): anula o documento na KeyInvoice com o motivo.
-    // Antes, anular uma NC só mudava o WeGest e o documento ficava ativo lá.
+  async voidDocument(input: VoidDocumentInput, cfg): Promise<DocumentoDeAnulacao> {
+    // A API da KeyInvoice não anula notas de crédito: o setDocumentVoid só aceita
+    // faturas e recusa a NC com "Tipo de documento inválido" (testado na DEMO a
+    // 22/12/2026). Desfaz-se a NC como a lei prevê: uma Nota de Débito do mesmo
+    // valor, ligada a ela, montada a partir da própria NC lida na KeyInvoice.
     const r = resolve(cfg);
+    if (String(input.doctype) !== String(r.doctypes.NC)) {
+      throw new Error('Só é possível anular notas de crédito por aqui.');
+    }
+    // Sem série a KeyInvoice lia a NC da série por omissão da chave: outra NC.
+    if (!String(input.docseries ?? '').trim()) {
+      throw new Error(
+        'A nota de crédito não tem a série gravada no WeGest; anule-a na KeyInvoice.'
+      );
+    }
+    const numeroNc = numeroDocumentoKI(input.doctype, input.docseries, input.docnum);
     const sid = await authenticate(r.apiKey, r.endpoint);
-    const d = await call(
+
+    const lido = await call(
       r.endpoint,
-      'setDocumentVoid',
+      'getDocument',
       {
         DocType: String(input.doctype),
+        DocSeries: String(input.docseries),
         DocNum: String(input.docnum),
-        ...(input.docseries ? { DocSeries: String(input.docseries) } : {}),
-        CreditReason: input.motivo.slice(0, 200),
       },
       { sid }
     );
-    if (!ok(d)) {
-      throw new Error(`A KeyInvoice recusou anular o documento: ${d?.ErrorMessage || 'recusado'}`);
+    if (!ok(lido) || !lido.Data) {
+      throw new Error(
+        `A KeyInvoice não devolveu a nota de crédito ${numeroNc}: ${lido?.ErrorMessage || 'sem dados'}.`
+      );
     }
+    const nc = lido.Data as DocumentoKI;
+    if (numeroDocumentoKI(nc.DocType, nc.DocSeries, nc.DocNum) !== numeroNc) {
+      throw new Error(
+        `A KeyInvoice devolveu outro documento em vez da nota de crédito ${numeroNc}.`
+      );
+    }
+    if (!String(nc.IdClient ?? '').trim()) {
+      throw new Error(`A KeyInvoice não indicou o cliente da nota de crédito ${numeroNc}.`);
+    }
+    const serieND = r.docseries.ND != null ? String(r.docseries.ND) : undefined;
+    const totalOriginal = Number(nc.GrossTotal);
+    const totalNc = Number.isFinite(totalOriginal) ? totalOriginal : null;
+
+    // Já anulada antes (pedido que caiu a meio, ou feita à mão na KeyInvoice)? Então
+    // não se emite outra: devolve-se a que existe. É isto que torna seguro repetir.
+    const existente = await procurarNotaDebitoDaNc(r.endpoint, sid, {
+      doctypeND: r.doctypes.ND,
+      serieND,
+      idClient: String(nc.IdClient ?? ''),
+      totalNc: nc.GrossTotal,
+      numeroNc,
+    });
+    if (existente) return { ...existente, totalOriginal: totalNc, jaExistia: true };
+
+    const corpo = corpoNotaDebitoDeAnulacao(nc, {
+      doctypeND: r.doctypes.ND,
+      serieND,
+      motivo: input.motivo,
+      precosComIva: r.precosComIva,
+      idTaxPorTaxa: await buildTaxMap(r.endpoint, sid),
+    });
+    const linhas = corpo.DocLines as Array<{ IdProduct: string }>;
+    for (const idProduct of new Set(linhas.map((l) => l.IdProduct))) {
+      await assertArtigoExiste(r.endpoint, sid, idProduct);
+    }
+
+    let res: KIResponse;
+    try {
+      res = await call(r.endpoint, 'insertDocument', corpo, { sid });
+    } catch (e) {
+      // Falha de transporte: não se sabe se a ND chegou a ser criada — nunca repetir sem ver.
+      throw new EmissaoAmbiguaError(
+        `Nota de Débito: falha de transporte — ${(e as Error).message}`
+      );
+    }
+    if (!ok(res)) {
+      const status = res.__httpStatus ?? 0;
+      if (status < 200 || status >= 300) {
+        throw new EmissaoAmbiguaError(
+          `Nota de Débito: HTTP ${status} — impossível confirmar se foi criada.`
+        );
+      }
+      throw new Error(
+        `A KeyInvoice recusou a Nota de Débito que anula a ${numeroNc}: ${res?.ErrorMessage || 'recusado'}`
+      );
+    }
+    if (!res.Data) {
+      throw new EmissaoAmbiguaError(
+        'Nota de Débito: a KeyInvoice respondeu sem dados — impossível confirmar se foi criada.'
+      );
+    }
+    const { DocType, DocSeries, DocNum, FullDocNumber } = res.Data as Record<string, unknown>;
+    const doctype = String(DocType ?? r.doctypes.ND);
+    const serie = DocSeries != null ? String(DocSeries) : '';
+    const docnum = DocNum != null ? String(DocNum) : '';
+    return {
+      doctype,
+      serie,
+      docnum,
+      numero: FullDocNumber ? String(FullDocNumber) : numeroDocumentoKI(doctype, serie, docnum),
+      total: await lerTotalEmitido(r.endpoint, sid, doctype, serie, docnum),
+      totalOriginal: totalNc,
+      jaExistia: false,
+    };
   },
 
   async pdf(input: PdfInput, cfg): Promise<string> {
