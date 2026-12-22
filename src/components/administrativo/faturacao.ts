@@ -350,3 +350,52 @@ export function movimentoSelect(
     contrato:contratos_renting!conta_movimentos_contrato_id_fkey${contratoInner ? '!inner' : ''}(id, codigo, regime, estacao_entrega_id),
     notaCredito:notas_credito!conta_movimentos_nota_credito_id_fkey(id, codigo, documento_externo_ref)`;
 }
+
+// ── Filtros da lista ─────────────────────────────────────────
+/** Filtros aplicados sobre as linhas já carregadas (a estação e o período vão na consulta). */
+export interface FiltrosFaturacao {
+  /** texto livre: nº do documento, contrato, cliente, descritivo ou valor */
+  pesquisa?: string;
+  /** DocTipo, ou vazio para todos */
+  docTipo?: string;
+  /** nome do utilizador, ou vazio para todos */
+  utilizador?: string;
+  /** método de pagamento (recibos), ou vazio para todos */
+  metodo?: string;
+}
+
+/** Minúsculas, sem acentos e sem espaços: "7 68/48" e "768/48" passam a ser iguais. */
+function normalizarPesquisa(s: string): string {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, '');
+}
+
+function textoDaLinha(r: FaturacaoRow): string {
+  const contratoSemZeros = r.contratoLabel.replace(/^#0*/, '#');
+  const valor = r.valor.toFixed(2);
+  return normalizarPesquisa(
+    [
+      r.numeroDoc,
+      r.contratoLabel,
+      contratoSemZeros,
+      r.clienteNome,
+      r.descritivo,
+      DOC_TIPO_LABEL[r.docTipo],
+      valor,
+      valor.replace('.', ','),
+    ].join('|')
+  );
+}
+
+export function filtrarFaturacao(rows: FaturacaoRow[], f: FiltrosFaturacao): FaturacaoRow[] {
+  const termos = (f.pesquisa ?? '').split(/\s+/).map(normalizarPesquisa).filter(Boolean);
+  // "7 68/48" escrito com espaço também tem de bater no documento inteiro.
+  const pesquisaJunta = normalizarPesquisa(f.pesquisa ?? '');
+  return rows.filter((r) => {
+    if (f.docTipo && r.docTipo !== f.docTipo) return false;
+    if (f.utilizador && r.utilizador !== f.utilizador) return false;
+    if (f.metodo && r.metodoRaw !== f.metodo) return false;
+    if (!termos.length) return true;
+    const texto = textoDaLinha(r);
+    return texto.includes(pesquisaJunta) || termos.every((t) => texto.includes(t));
+  });
+}
