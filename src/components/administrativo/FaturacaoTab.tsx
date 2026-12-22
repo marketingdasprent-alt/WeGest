@@ -11,6 +11,9 @@ import {
   subDays,
   subWeeks,
   addWeeks,
+  subMonths,
+  addMonths,
+  isSameMonth,
   isThisWeek,
   format,
 } from 'date-fns';
@@ -24,6 +27,9 @@ import { useClientesEmpresas } from '@/hooks/useClientesEmpresas';
 import {
   movimentoSelect,
   mergeMovimentosToRows,
+  filtrarFaturacao,
+  DOC_TIPO_LABEL,
+  type DocTipo,
   metodoLabel,
   type MovimentoRaw,
   type FaturacaoRow,
@@ -65,6 +71,13 @@ function lerSemanaGuardada(): Date | null {
 const getWeekShortcutButtons = () => getWeekShortcuts();
 const emptyKpi = (dl = '') => emptyResumo(dl);
 
+export type PeriodoFaturacao = 'semana' | 'mes' | 'tudo';
+const escHtml = (t: string) =>
+  t.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c
+  );
+
 type InvoiceDocs = { ft?: InvoiceMetadata; nc?: InvoiceMetadata; rc?: InvoiceMetadata };
 
 export function FaturacaoContent() {
@@ -78,6 +91,16 @@ export function FaturacaoContent() {
 
   const [estacaoId, setEstacaoId] = useEstadoPersistido<string>('faturacao.estacao', TODAS);
   const [metodo, setMetodo] = useEstadoPersistido<string>('faturacao.metodo', TODOS);
+  const [periodo, setPeriodo] = useEstadoPersistido<PeriodoFaturacao>(
+    'faturacao.periodo',
+    'semana'
+  );
+  const [docTipoFiltro, setDocTipoFiltro] = useEstadoPersistido<string>('faturacao.tipo', TODOS);
+  const [utilizadorFiltro, setUtilizadorFiltro] = useEstadoPersistido<string>(
+    'faturacao.utilizador',
+    TODOS
+  );
+  const [pesquisa, setPesquisa] = useState('');
   const [selectedWeek, setSelectedWeek] = useState<Date>(
     () => lerSemanaGuardada() ?? subWeeks(new Date(), 1)
   );
@@ -93,11 +116,11 @@ export function FaturacaoContent() {
   const isCurrentWeek = isThisWeek(selectedWeek, { weekStartsOn: WEEK_STARTS_ON });
   const weekShortcuts = getWeekShortcutButtons();
   const goToPreviousWeek = () => {
-    setSelectedWeek((d) => subWeeks(d, 1));
+    setSelectedWeek((d) => (periodo === 'mes' ? subMonths(d, 1) : subWeeks(d, 1)));
     setPage(1);
   };
   const goToNextWeek = () => {
-    setSelectedWeek((d) => addWeeks(d, 1));
+    setSelectedWeek((d) => (periodo === 'mes' ? addMonths(d, 1) : addWeeks(d, 1)));
     setPage(1);
   };
   const handleWeekDayClick = (day?: Date) => {
@@ -111,6 +134,7 @@ export function FaturacaoContent() {
     setPage(1);
   };
   const getWeekLabel = () => {
+    if (periodo === 'mes') return capitalize(format(selectedWeek, 'MMMM yyyy', { locale: pt }));
     const l = `${format(weekStart, 'dd/MM')} - ${format(weekEnd, 'dd/MM/yyyy')}`;
     return isCurrentWeek ? `${l} (Semana Actual)` : l;
   };
@@ -408,8 +432,13 @@ export function FaturacaoContent() {
 
   const stationSel = estacaoId !== TODAS;
   const metodoSel = metodo !== TODOS;
-  const dateFrom = fmtDay(weekStart);
-  const dateTo = fmtDay(weekEnd);
+  const periodoInicio = periodo === 'mes' ? startOfMonth(selectedWeek) : weekStart;
+  const periodoFim = periodo === 'mes' ? endOfMonth(selectedWeek) : weekEnd;
+  const dateFrom = periodo === 'tudo' ? null : fmtDay(periodoInicio);
+  const dateTo = periodo === 'tudo' ? null : fmtDay(periodoFim);
+  const periodoLabel =
+    periodo === 'tudo' ? 'Todas as datas' : `${fmtDay(periodoInicio)} – ${fmtDay(periodoFim)}`;
+  const navegacaoNoFim = periodo === 'mes' ? isSameMonth(selectedWeek, new Date()) : isCurrentWeek;
 
   const resolveProfiles = useCallback(async (ids: Array<string | null>) => {
     const missing = Array.from(
@@ -506,14 +535,16 @@ export function FaturacaoContent() {
           .select(movimentoSelect({ contratoInner: stationSel }))
           .order('data_movimento', { ascending: false })
           .order('created_at', { ascending: false })
-          .limit(LIST_CAP);
+          .limit(LIST_CAP + 1);
         if (stationSel) q = q.eq('contrato.estacao_entrega_id', estacaoId);
         if (dateFrom) q = q.gte('data_movimento', dateFrom);
         if (dateTo) q = q.lte('data_movimento', dateTo);
         const { data, error } = await q;
-        if (error || cancelled) return;
-        const all = (data ?? []) as unknown as MovimentoRaw[];
-        setCapped(all.length > LIST_CAP);
+        if (error) throw error;
+        if (cancelled) return;
+        const recebidos = (data ?? []) as unknown as MovimentoRaw[];
+        const all = recebidos.slice(0, LIST_CAP);
+        setCapped(recebidos.length > LIST_CAP);
         setRawMovimentos(all);
         resolveProfiles(all.map((m) => m.created_by));
       } catch (e) {
@@ -575,10 +606,24 @@ export function FaturacaoContent() {
     () => mergeMovimentosToRows(rawMovimentos, estacoesMap, profilesMap),
     [rawMovimentos, estacoesMap, profilesMap]
   );
-  const filteredDocs = useMemo(
-    () => (metodoSel ? allDocs.filter((d) => d.metodoRaw === metodo) : allDocs),
-    [allDocs, metodoSel, metodo]
+  const filtrosLista = useMemo(
+    () => ({
+      pesquisa,
+      metodo: metodoSel ? metodo : '',
+      docTipo: docTipoFiltro !== TODOS ? docTipoFiltro : '',
+      utilizador: utilizadorFiltro !== TODOS ? utilizadorFiltro : '',
+    }),
+    [pesquisa, metodoSel, metodo, docTipoFiltro, utilizadorFiltro]
   );
+  const filteredDocs = useMemo(
+    () => filtrarFaturacao(allDocs, filtrosLista),
+    [allDocs, filtrosLista]
+  );
+  const utilizadoresOpcoes = useMemo(() => {
+    const nomes = new Set(allDocs.map((d) => d.utilizador).filter((n) => n && n !== '—'));
+    if (utilizadorFiltro !== TODOS) nomes.add(utilizadorFiltro);
+    return Array.from(nomes).sort((a, b) => a.localeCompare(b, 'pt'));
+  }, [allDocs, utilizadorFiltro]);
   const totalCount = filteredDocs.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const rows = useMemo(
@@ -604,10 +649,20 @@ export function FaturacaoContent() {
   const goToPage = (p: number) => {
     if (p >= 1 && p <= totalPages) setPage(p);
   };
-  const hasFilters = stationSel || metodoSel;
+  const hasFilters =
+    stationSel ||
+    metodoSel ||
+    docTipoFiltro !== TODOS ||
+    utilizadorFiltro !== TODOS ||
+    pesquisa.trim() !== '' ||
+    periodo !== 'semana';
   const limparFiltros = () => {
     setEstacaoId(TODAS);
     setMetodo(TODOS);
+    setDocTipoFiltro(TODOS);
+    setUtilizadorFiltro(TODOS);
+    setPesquisa('');
+    setPeriodo('semana');
     setPage(1);
   };
 
@@ -632,8 +687,8 @@ export function FaturacaoContent() {
       (profs ?? []).forEach((p: any) => (lp[p.id] = p.nome || '—'));
     }
     const docs = mergeMovimentosToRows(raw, estacoesMap, lp);
-    return metodoSel ? docs.filter((d) => d.metodoRaw === metodo) : docs;
-  }, [estacaoId, stationSel, dateFrom, dateTo, metodo, metodoSel, estacoesMap, profilesMap]);
+    return filtrarFaturacao(docs, filtrosLista);
+  }, [estacaoId, stationSel, dateFrom, dateTo, filtrosLista, estacoesMap, profilesMap]);
 
   const handleExportExcel = async () => {
     const tid = toast.loading('A exportar…');
@@ -725,7 +780,7 @@ export function FaturacaoContent() {
         @media print{body{padding:8px}@page{margin:10mm;size:landscape}}
       </style></head><body onload="window.print()">
       <h1>Faturação — Movimentos de Conta-Corrente</h1>
-      <div class="meta">Estação: ${estLbl} · Período: ${fmtDay(weekStart)} – ${fmtDay(weekEnd)} · ${all.length} registos</div>
+      <div class="meta">Estação: ${estLbl} · Período: ${periodoLabel}${pesquisa.trim() ? ` · Pesquisa: ${escHtml(pesquisa.trim())}` : ''}${docTipoFiltro !== TODOS ? ` · Tipo: ${DOC_TIPO_LABEL[docTipoFiltro as DocTipo] ?? docTipoFiltro}` : ''}${utilizadorFiltro !== TODOS ? ` · Utilizador: ${escHtml(utilizadorFiltro)}` : ''} · ${all.length} registos</div>
       <div class="stats"><span>Crédito total<b style="color:#059669">${formatCurrency(tCred)}</b></span><span>Débito total<b>${formatCurrency(tDeb)}</b></span></div>
       <table><thead><tr><th>ID</th><th>Contrato</th><th>Cliente</th><th style="text-align:right">Crédito</th>
       <th style="text-align:right">Débito</th><th>Descritivo</th><th>Método</th><th>Estação</th><th>Utilizador</th><th>Data</th>
@@ -779,10 +834,31 @@ export function FaturacaoContent() {
             setMetodo(v);
             setPage(1);
           }}
+          pesquisa={pesquisa}
+          onPesquisaChange={(v) => {
+            setPesquisa(v);
+            setPage(1);
+          }}
+          docTipo={docTipoFiltro}
+          onDocTipoChange={(v) => {
+            setDocTipoFiltro(v);
+            setPage(1);
+          }}
+          utilizador={utilizadorFiltro}
+          utilizadores={utilizadoresOpcoes}
+          onUtilizadorChange={(v) => {
+            setUtilizadorFiltro(v);
+            setPage(1);
+          }}
+          periodo={periodo}
+          onPeriodoChange={(v) => {
+            setPeriodo(v);
+            setPage(1);
+          }}
           weekStart={weekStart}
           weekEnd={weekEnd}
           selectedWeek={selectedWeek}
-          isCurrentWeek={isCurrentWeek}
+          isCurrentWeek={navegacaoNoFim}
           onPreviousWeek={goToPreviousWeek}
           onNextWeek={goToNextWeek}
           onWeekDayClick={handleWeekDayClick}
