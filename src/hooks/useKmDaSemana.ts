@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { inicioDaSemana, fimDaSemana, paraDataSql } from './useMotoristaExtratoPeriodo';
 
@@ -11,6 +12,9 @@ import { inicioDaSemana, fimDaSemana, paraDataSql } from './useMotoristaExtratoP
  * Se fossem janelas diferentes, o painel diria "entregue" numa semana que o
  * relatório contaria noutra, e alguém pagaria a olhar para o quadro errado.
  */
+
+// `estado_revisao` vem da migração 20261222150000, ainda fora do types.ts.
+const db = supabase as unknown as SupabaseClient;
 
 export interface EstadoKmSemana {
   entregue: boolean;
@@ -40,10 +44,12 @@ export function useKmDaSemana(motoristaId: string | null | undefined) {
         semanaFim: fimSql,
       };
 
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('viatura_km_leituras')
         .select('km_confirmado, created_at')
         .eq('motorista_id', motoristaId!)
+        // Recusada pela equipa não conta: o motorista tem de enviar outra vez.
+        .neq('estado_revisao', 'recusada')
         .gte('created_at', `${inicioSql}T00:00:00`)
         // Limite exclusivo: `created_at` é timestamptz e um `lte` pela data do
         // domingo cortava fora tudo o que fosse registado nesse dia depois da

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -269,9 +270,11 @@ export function RelatorioPagamentoDialog({
           // acerto ser processado — sem ele não se sabe quanto a viatura andou
           // — por isso a falta aparece aqui, ao lado do valor a pagar, e não
           // num ecrã que ninguém abre na hora de pagar.
-          supabase
+          // `estado_revisao` ainda não está no types.ts (migração 20261222150000).
+          (supabase as unknown as SupabaseClient)
             .from('viatura_km_leituras')
             .select('motorista_id')
+            .neq('estado_revisao', 'recusada')
             .gte('created_at', weekStartStr + 'T00:00:00')
             // Limite exclusivo: `created_at` é timestamptz e um `lte` pela data
             // do domingo cortaria fora o domingo inteiro.

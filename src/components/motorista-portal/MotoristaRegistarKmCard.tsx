@@ -17,7 +17,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { avisoSalto, useRegistoKm, validarKm } from '@/hooks/useRegistoKm';
+import { avisoSalto, ficaPorRever, useRegistoKm, validarKm } from '@/hooks/useRegistoKm';
 import { useMotoristaViaturaAtual } from '@/hooks/useMotoristaViaturaAtual';
 import { useKmDaSemana } from '@/hooks/useKmDaSemana';
 
@@ -93,7 +93,7 @@ export function MotoristaRegistarKmCard({ motoristaId }: Props) {
 
   const confirmar = async () => {
     const km = valor.trim() ? Number(valor.trim()) : null;
-    const erro = validarKm(km, kmAtual);
+    const erro = validarKm(km, kmAtual, !!fotoPath);
     if (erro) {
       toast.error(erro);
       return;
@@ -120,12 +120,16 @@ export function MotoristaRegistarKmCard({ motoristaId }: Props) {
       return;
     }
 
-    toast.success(`Quilómetros actualizados: ${km!.toLocaleString('pt-PT')} km`);
+    toast.success(
+      ficaPorRever(km!, kmAtual)
+        ? `Quilómetros enviados: ${km!.toLocaleString('pt-PT')} km. A equipa vai confirmar.`
+        : `Quilómetros actualizados: ${km!.toLocaleString('pt-PT')} km`
+    );
     fechar();
   };
 
   const kmNumero = valor.trim() ? Number(valor.trim()) : null;
-  const erroValidacao = kmNumero != null ? validarKm(kmNumero, kmAtual) : null;
+  const erroValidacao = kmNumero != null ? validarKm(kmNumero, kmAtual, !!fotoPath) : null;
   const aviso = kmNumero != null && !erroValidacao ? avisoSalto(kmNumero, kmAtual) : null;
 
   // Sem viatura atribuída o cartão aparece na mesma, a dizer porquê. Antes

@@ -365,6 +365,7 @@ jobs:
             notification_queue \
             limite_diario_emails \
             enviar_digests_diarios \
+            km_abaixo_da_ficha_por_rever \
             emails_sem_travessoes
 
       # ── Gate 2b: API externa de rent-a-car ────────────────────────────

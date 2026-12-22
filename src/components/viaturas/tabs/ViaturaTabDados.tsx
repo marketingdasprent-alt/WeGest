@@ -42,7 +42,12 @@ import {
 import { usePermissions } from '@/hooks/usePermissions';
 import { useConfirmacao } from '@/hooks/useConfirmacao';
 import { RECURSOS } from '@/utils/permissions';
-import { viaturaToFormValues, montarPayloadViatura, VIATURA_FK_FIELDS } from './viaturaFormValues';
+import {
+  acompanharKmDaFicha,
+  viaturaToFormValues,
+  montarPayloadViatura,
+  VIATURA_FK_FIELDS,
+} from './viaturaFormValues';
 import { detectViaturaTipoFromFilename } from './viaturaBatchDetect';
 import { ViaturaFormIdentificacao } from './ViaturaFormIdentificacao';
 import { ViaturaFormVeiculo } from './ViaturaFormVeiculo';
@@ -135,6 +140,7 @@ export function ViaturaTabDados({ viatura, isNew, onSave, saving }: ViaturaTabDa
     }
 
     const valores = viaturaToFormValues(viatura);
+    acompanharKmDaFicha(form, valores.km_atual);
     for (const name of VIATURA_FK_FIELDS) {
       const alvo = valores[name];
       const atual = form.getValues(name);
