@@ -43,7 +43,8 @@
 //   'consultar_documento' — lê na KeyInvoice o total de uma FT/FR e o que já foi creditado
 //              (teto das notas de crédito). Só leitura. Body: { cobranca_id?, documento_referencia }
 //   'pdf'    — devolve o PDF (base64). Body: { invoice_id, provider_doctype?, provider_docnum?, serie?, signed? }
-//              PDF e 'void_receipt' usam a integração gravada na fatura
+//   'void_document' — anula no provider uma Nota de Crédito já emitida. Body: { invoice_id, motivo }
+//              PDF, 'void_receipt' e 'void_document' usam a integração gravada na fatura
 //              (invoices.integracao_id) — ver getConfigDoDocumento.
 // ============================================================
 import { serve } from 'https://deno.land/std@0.190.0/http/server.ts';
@@ -124,6 +125,7 @@ interface Body {
     | 'pdf'
     | 'preflight'
     | 'void_receipt'
+    | 'void_document'
     | 'opcoes'
     | 'consultar_documento';
   // emit
@@ -151,6 +153,8 @@ interface Body {
   // pdf
   /** A fatura local do documento; sem ele (clientes antigos) procura-se pelo número. */
   invoice_id?: string;
+  /** Só para 'void_document': motivo da anulação (fica registado no provider). */
+  motivo?: string;
   provider_doctype?: string;
   provider_docnum?: string;
   serie?: string;
@@ -850,6 +854,71 @@ serve(async (req) => {
     } catch (e) {
       console.error('[faturacao-emitir] void_receipt falhou:', (e as Error).message, {
         provider_docnum: payload.provider_docnum ?? null,
+      });
+      return json({ success: false, error: (e as Error).message });
+    }
+  }
+
+  // ── void_document (anula uma Nota de Crédito já emitida no provider) ──
+  // Antes, anular a NC no WeGest deixava-a ativa na KeyInvoice (22/12/2026).
+  // O documento vem sempre da tabela invoices (filtrada pela org do chamador),
+  // nunca de números enviados pelo ecrã. Só NC: anular FT/FR tem outro fluxo.
+  if (payload.action === 'void_document') {
+    try {
+      const motivo = (payload.motivo ?? '').trim();
+      if (!payload.invoice_id) {
+        return json({ success: false, error: 'void_document: invoice_id obrigatório' });
+      }
+      if (motivo.length < 3) {
+        return json({ success: false, error: 'Indique o motivo da anulação.' });
+      }
+      const orgId = await resolverOrgId(req, payload.org_id);
+      if (!orgId) return json({ success: false, error: 'Organização não identificada.' });
+      const { data: inv, error: invErr } = await serviceClient()
+        .from('invoices')
+        .select('id, tipo, status')
+        .eq('id', payload.invoice_id)
+        .eq('org_id', orgId)
+        .maybeSingle();
+      if (invErr) throw new Error(`Falha a ler o documento: ${invErr.message}`);
+      if (!inv) return json({ success: false, error: 'Documento não encontrado nesta organização.' });
+      if (inv.tipo !== 'NC') {
+        return json({ success: false, error: 'Só é possível anular notas de crédito por aqui.' });
+      }
+      if (inv.status === 'anulada') return json({ success: true, ja_anulada: true });
+
+      const { provider, cfg, documento } = await getConfigDoDocumento(req, payload, {});
+      if (!documento.provider_doctype || !documento.provider_docnum) {
+        return json({ success: false, error: 'O documento não tem número no programa de faturação.' });
+      }
+      const adapter = pickAdapter(provider);
+      if (!adapter.voidDocument) {
+        return json({
+          success: false,
+          error: 'Este programa de faturação não permite anular por aqui. Anule o documento lá.',
+        });
+      }
+      await adapter.voidDocument(
+        {
+          doctype: documento.provider_doctype,
+          docnum: documento.provider_docnum,
+          docseries: documento.serie ?? undefined,
+          motivo,
+        },
+        cfg
+      );
+      const { error: updErr } = await serviceClient()
+        .from('invoices')
+        .update({ status: 'anulada' })
+        .eq('id', inv.id)
+        .eq('org_id', orgId);
+      if (updErr) {
+        console.error('[faturacao-emitir] NC anulada no provider mas invoices não atualizada:', updErr.message, { invoice_id: inv.id });
+      }
+      return json({ success: true });
+    } catch (e) {
+      console.error('[faturacao-emitir] void_document falhou:', (e as Error).message, {
+        invoice_id: payload.invoice_id ?? null,
       });
       return json({ success: false, error: (e as Error).message });
     }

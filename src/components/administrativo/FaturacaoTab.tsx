@@ -39,7 +39,7 @@ import {
   type ParcelamentoFaturaAlvo,
 } from '@/components/faturacao/ParcelamentoDialog';
 import { useAcordoAtivoPorCobranca } from '@/hooks/useAcordosPagamento';
-import { anularReciboNoProvider } from '@/lib/faturacao';
+import { anularNotaCreditoNoProvider, anularReciboNoProvider } from '@/lib/faturacao';
 import { FaturacaoToolbarSection } from './faturacao/sections/FaturacaoToolbarSection';
 import { FaturacaoListaSection } from './faturacao/sections/FaturacaoListaSection';
 import { FaturacaoDialogsSection } from './faturacao/sections/FaturacaoDialogsSection';
@@ -358,12 +358,19 @@ export function FaturacaoContent() {
         const motivoFinal = (ncAtual?.motivo ?? '').trim()
           ? `${(ncAtual?.motivo ?? '').trim()} | Anulada: ${motivo}`
           : `Anulada: ${motivo}`;
+        // Primeiro no programa de faturação: se lá recusar, a NC fica ativa
+        // aqui também, para os dois lados não ficarem diferentes.
+        const noProvider = await anularNotaCreditoNoProvider(row.notaCreditoId, motivo);
+        if (!noProvider.ok) {
+          toast.error(`Não foi possível anular a nota de crédito na KeyInvoice: ${noProvider.error}`);
+          return;
+        }
         const { error } = await supabase
           .from('notas_credito')
           .update({ estado: 'anulado', motivo: motivoFinal })
           .eq('id', row.notaCreditoId);
         if (error) throw error;
-        toast.success('Nota de crédito anulada (anulamento lançado na conta-corrente).');
+        toast.success('Nota de crédito anulada (também no programa de faturação, quando lá emitida).');
       }
       setReloadToken((t) => t + 1);
       setAnularRow(null);

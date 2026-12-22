@@ -269,6 +269,47 @@ export async function anularReciboNoProvider(reciboId: string): Promise<void> {
 }
 
 /**
+ * Anula no provider (KeyInvoice) a Nota de Crédito ligada a uma linha de
+ * `notas_credito`. Ao contrário do recibo, a falha aqui IMPORTA: quem chama não
+ * deve anular a NC no WeGest se ela continuar ativa no programa de faturação.
+ * Devolve { ok: true } também quando a NC nunca chegou a ser emitida lá.
+ */
+export async function anularNotaCreditoNoProvider(
+  notaCreditoId: string,
+  motivo: string
+): Promise<{ ok: boolean; error?: string }> {
+  const { data: nc, error: ncErr } = await supabase
+    .from('notas_credito')
+    .select('cobranca_id, documento_externo_ref')
+    .eq('id', notaCreditoId)
+    .maybeSingle();
+  if (ncErr) return { ok: false, error: ncErr.message };
+  // Sem documento externo: a NC só existe no WeGest, nada para anular lá.
+  if (!nc?.documento_externo_ref) return { ok: true };
+
+  let q = supabase
+    .from('invoices')
+    .select('id')
+    .eq('tipo', 'NC')
+    .eq('numero', nc.documento_externo_ref);
+  if (nc.cobranca_id) q = q.eq('cobranca_id', nc.cobranca_id);
+  const { data: inv, error: invErr } = await q
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (invErr) return { ok: false, error: invErr.message };
+  if (!inv?.id) return { ok: true };
+
+  const { data, error } = await supabase.functions.invoke<{ success: boolean; error?: string }>(
+    FN,
+    { body: { action: 'void_document', invoice_id: inv.id, motivo } }
+  );
+  if (error) return { ok: false, error: error.message || 'Falha a contactar o serviço de faturação.' };
+  if (!data?.success) return { ok: false, error: data?.error || 'O programa de faturação recusou.' };
+  return { ok: true };
+}
+
+/**
  * Anula a faturação de um conjunto de cobranças (estorna tudo → saldo a zero):
  * anula os recibos e notas de crédito ativos ligados e as próprias cobranças, e
  * fecha (cancela) qualquer acordo de pagamento/parcelamento ativo dessas
