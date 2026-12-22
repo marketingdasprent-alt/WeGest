@@ -64,6 +64,15 @@ export interface VoidReceiptInput {
   docseries?: string;
 }
 
+/** Identifica um documento já emitido (ex.: Nota de Crédito), para o anular no
+ *  provider (setDocumentVoid no KeyInvoice). O motivo fica registado lá. */
+export interface VoidDocumentInput {
+  doctype: string;
+  docnum: string;
+  docseries?: string;
+  motivo: string;
+}
+
 /**
  * Config do provider já resolvida (vinda da org em `plataformas_configuracao`
  * ou de um teste de ligação). O adapter aplica os seus próprios defaults e
@@ -116,6 +125,9 @@ export interface FaturacaoProvider {
   pdf(input: PdfInput, cfg: ProviderConfig): Promise<string>;
   /** Anula um Recibo já emitido (reverte a liquidação real no provider). Lança em caso de falha. */
   voidReceipt(input: VoidReceiptInput, cfg: ProviderConfig): Promise<void>;
+  /** Anula um documento já emitido (ex.: Nota de Crédito). Opcional: sem ele o
+   *  documento tem de ser anulado à mão no provider. Lança em caso de falha. */
+  voidDocument?(input: VoidDocumentInput, cfg: ProviderConfig): Promise<void>;
   /** Confirma se o provider tem o doctype do tipo indicado configurado (config da org OU fallback do deployment). Usado no pré-voo, antes de se aceitar criar um acordo de parcelamento. */
   hasDoctype(tipo: EmitInput['tipo'], cfg: ProviderConfig): boolean;
   /** Lê um documento já emitido no provider. Opcional: sem ele não há teto de NC pelo total do provider. Lança se não conseguir ler. */

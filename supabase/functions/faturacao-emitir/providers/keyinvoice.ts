@@ -11,6 +11,7 @@ import type {
   FaturacaoProvider,
   PdfInput,
   ProviderConfig,
+  VoidDocumentInput,
   VoidReceiptInput,
 } from '../types.ts';
 import { EmissaoAmbiguaError } from '../types.ts';
@@ -371,6 +372,27 @@ export const keyInvoiceProvider: FaturacaoProvider = {
     );
     if (!ok(d)) {
       throw new Error(`setReceiptVoid falhou: ${d?.ErrorMessage || 'recusado'}`);
+    }
+  },
+
+  async voidDocument(input: VoidDocumentInput, cfg): Promise<void> {
+    // setDocumentVoid (API 5): anula o documento na KeyInvoice com o motivo.
+    // Antes, anular uma NC só mudava o WeGest e o documento ficava ativo lá.
+    const r = resolve(cfg);
+    const sid = await authenticate(r.apiKey, r.endpoint);
+    const d = await call(
+      r.endpoint,
+      'setDocumentVoid',
+      {
+        DocType: String(input.doctype),
+        DocNum: String(input.docnum),
+        ...(input.docseries ? { DocSeries: String(input.docseries) } : {}),
+        CreditReason: input.motivo.slice(0, 200),
+      },
+      { sid }
+    );
+    if (!ok(d)) {
+      throw new Error(`A KeyInvoice recusou anular o documento: ${d?.ErrorMessage || 'recusado'}`);
     }
   },
 
