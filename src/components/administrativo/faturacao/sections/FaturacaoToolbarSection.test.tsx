@@ -47,8 +47,10 @@ describe('FaturacaoToolbarSection', () => {
       target: { value: '768/48' },
     });
     expect(p.onPesquisaChange).toHaveBeenCalledWith('768/48');
-    expect(screen.getByLabelText('Tipo de documento')).toBeTruthy();
-    expect(screen.getByLabelText('Utilizador')).toBeTruthy();
+    expect(screen.getByText('Documento:')).toBeTruthy();
+    expect(screen.getByText('Utilizador:')).toBeTruthy();
+    expect(screen.getByText('Estação:')).toBeTruthy();
+    expect(screen.getByText('Método:')).toBeTruthy();
     expect(screen.getByLabelText('Período')).toBeTruthy();
     expect(screen.getByText('16/11 - 22/11/2026')).toBeTruthy();
   });
@@ -56,7 +58,14 @@ describe('FaturacaoToolbarSection', () => {
   it('em "Todas as datas" esconde a navegação por semana', () => {
     render(<FaturacaoToolbarSection {...props({ periodo: 'tudo', hasFilters: true })} />);
     expect(screen.queryByLabelText('Período anterior')).toBeNull();
-    expect(screen.getByText(/Limpar Filtros/)).toBeTruthy();
+    expect(screen.getByText(/Limpar filtros/)).toBeTruthy();
+  });
+
+  it('muda o período pelos botões', () => {
+    const p = props();
+    render(<FaturacaoToolbarSection {...p} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mês' }));
+    expect(p.onPeriodoChange).toHaveBeenCalledWith('mes');
   });
 
   it('limpa a pesquisa pelo X', () => {
