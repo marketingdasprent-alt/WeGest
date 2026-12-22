@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validarKm, avisoSalto } from './useRegistoKm';
+import { validarKm, avisoSalto, ficaPorRever } from './useRegistoKm';
 
 describe('validarKm', () => {
   it('exige um número', () => {
@@ -20,12 +20,21 @@ describe('validarKm', () => {
     expect(validarKm(3_000_000, null)).toMatch(/demasiado alto/i);
   });
 
-  it('RECUSA km inferior ao registado: o odómetro não anda para trás', () => {
+  it('sem fotografia, recusa km inferior ao registado', () => {
     const erro = validarKm(90_000, 100_000);
     expect(erro).toBeTruthy();
     // A mensagem diz os dois números, senão o motorista não sabe o que corrigir.
     expect(erro).toContain('90');
     expect(erro).toContain('100');
+  });
+
+  it('com fotografia, aceita km inferior: a ficha pode estar errada (BI-10-XF, 22-12-2026)', () => {
+    expect(validarKm(124_581, 194_220, true)).toBeNull();
+    expect(ficaPorRever(124_581, 194_220)).toBe(true);
+  });
+
+  it('a fotografia não deixa passar um valor inválido', () => {
+    expect(validarKm(0, 194_220, true)).toMatch(/maiores que zero/i);
   });
 
   it('aceita igual ao registado — pode ter estado parado', () => {
@@ -44,6 +53,12 @@ describe('validarKm', () => {
 describe('avisoSalto', () => {
   it('não avisa em saltos normais', () => {
     expect(avisoSalto(101_000, 100_000)).toBeNull();
+  });
+
+  it('abaixo do registado avisa que a equipa vai confirmar', () => {
+    expect(avisoSalto(124_581, 194_220)).toMatch(/equipa vai confirmar/i);
+    expect(ficaPorRever(100_000, 100_000)).toBe(false);
+    expect(ficaPorRever(100_000, null)).toBe(false);
   });
 
   it('avisa acima de 10 000 km, mas é só aviso — não bloqueia', () => {

@@ -10,24 +10,34 @@ import { supabase } from '@/integrations/supabase/client';
  * motorista, e é o que ele confirma que fica gravado.
  */
 
-/** Um odómetro não recua. Quando a leitura é inferior ao que a viatura já tem,
- *  ou alguém leu mal, ou trocou de carro — nos dois casos gravar destruía o
- *  histórico de que dependem franquias, limites de contrato e manutenções. */
-export function validarKm(km: number | null, kmAtual: number | null): string | null {
+/** Abaixo da ficha só passa com fotografia: a ficha pode estar errada, e bloquear
+ *  deixava o motorista sem saída. A equipa revê; a viatura não muda até lá. */
+export function validarKm(
+  km: number | null,
+  kmAtual: number | null,
+  temFoto = false
+): string | null {
   if (km == null || Number.isNaN(km)) return 'Indique os quilómetros.';
   if (!Number.isInteger(km)) return 'Os quilómetros devem ser um número inteiro.';
   if (km <= 0) return 'Os quilómetros devem ser maiores que zero.';
   if (km > 2_000_000) return 'Valor demasiado alto — confirme o número na fotografia.';
-  if (kmAtual != null && km < kmAtual) {
-    return `O valor indicado (${km.toLocaleString('pt-PT')} km) é inferior ao registado na viatura (${kmAtual.toLocaleString('pt-PT')} km). Confirme o número na fotografia.`;
+  if (ficaPorRever(km, kmAtual) && !temFoto) {
+    return `O valor indicado (${km.toLocaleString('pt-PT')} km) é inferior ao registado na viatura (${kmAtual!.toLocaleString('pt-PT')} km). Envie uma fotografia para a equipa confirmar.`;
   }
   return null;
+}
+
+export function ficaPorRever(km: number, kmAtual: number | null): boolean {
+  return kmAtual != null && km < kmAtual;
 }
 
 /** Salto grande não bloqueia — pode ser real, e travar o registo por suspeita
  *  deixava a viatura com o KM velho, que é pior. Avisa-se e segue. */
 export function avisoSalto(km: number, kmAtual: number | null): string | null {
   if (kmAtual == null) return null;
+  if (ficaPorRever(km, kmAtual)) {
+    return `A viatura tem ${kmAtual.toLocaleString('pt-PT')} km registados. Se o número da fotografia é mesmo este, pode enviar: a equipa vai confirmar.`;
+  }
   const diff = km - kmAtual;
   if (diff > 10_000) {
     return `São mais ${diff.toLocaleString('pt-PT')} km do que o último registo. Confirme que leu bem antes de continuar.`;
@@ -85,7 +95,7 @@ export function useRegistoKm() {
   };
 
   const registar = async (p: RegistarParams): Promise<string | null> => {
-    const erro = validarKm(p.kmConfirmado, p.kmAtual);
+    const erro = validarKm(p.kmConfirmado, p.kmAtual, !!p.fotoPath);
     if (erro) return erro;
 
     setAGravar(true);

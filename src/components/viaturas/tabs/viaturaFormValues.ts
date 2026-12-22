@@ -1,4 +1,16 @@
+import type { UseFormReturn } from 'react-hook-form';
+
 import type { Viatura, ViaturaFormData } from './viaturaTabDados.types';
+
+/** O km muda fora do formulário (leitura aceite): sem isto, Guardar repunha o
+ *  antigo. O que o utilizador já escreveu no campo fica. */
+export function acompanharKmDaFicha(
+  form: Pick<UseFormReturn<ViaturaFormData>, 'getFieldState' | 'resetField'>,
+  km: ViaturaFormData['km_atual']
+) {
+  if (form.getFieldState('km_atual').isDirty) return;
+  form.resetField('km_atual', { defaultValue: km });
+}
 
 /** Campos FK (por-catálogo) do formulário — reaplicados à medida que cada
  *  catálogo (marcas/modelos/combustíveis/grupos/tipos/estações) carrega, porque

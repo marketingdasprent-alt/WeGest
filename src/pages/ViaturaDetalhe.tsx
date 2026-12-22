@@ -27,6 +27,7 @@ import { CardListSkeleton } from '@/components/ui/table-skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { LeituraKmPorReverAviso } from '@/components/viaturas/LeituraKmPorReverAviso';
 import { ViaturaTabDados } from '@/components/viaturas/tabs/ViaturaTabDados';
 import { ViaturaTabSeguro } from '@/components/viaturas/tabs/ViaturaTabSeguro';
 import { ViaturaTabDanos } from '@/components/viaturas/tabs/ViaturaTabDanos';
@@ -290,6 +291,14 @@ export default function ViaturaDetalhe() {
             </Button>
           </CardContent>
         </Card>
+      )}
+
+      {!isNew && viatura?.id && (
+        <LeituraKmPorReverAviso
+          viaturaId={viatura.id}
+          kmFicha={viatura.km_atual ?? null}
+          onCorrigido={() => void loadViatura(false)}
+        />
       )}
 
       {/* Header */}
