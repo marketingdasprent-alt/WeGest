@@ -821,58 +821,58 @@ export function FaturacaoContent() {
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
-
-        <FaturacaoToolbarSection
-          estacoes={estacoes}
-          estacaoId={estacaoId}
-          onEstacaoChange={(v) => {
-            setEstacaoId(v);
-            setPage(1);
-          }}
-          metodo={metodo}
-          onMetodoChange={(v) => {
-            setMetodo(v);
-            setPage(1);
-          }}
-          pesquisa={pesquisa}
-          onPesquisaChange={(v) => {
-            setPesquisa(v);
-            setPage(1);
-          }}
-          docTipo={docTipoFiltro}
-          onDocTipoChange={(v) => {
-            setDocTipoFiltro(v);
-            setPage(1);
-          }}
-          utilizador={utilizadorFiltro}
-          utilizadores={utilizadoresOpcoes}
-          onUtilizadorChange={(v) => {
-            setUtilizadorFiltro(v);
-            setPage(1);
-          }}
-          periodo={periodo}
-          onPeriodoChange={(v) => {
-            setPeriodo(v);
-            setPage(1);
-          }}
-          weekStart={weekStart}
-          weekEnd={weekEnd}
-          selectedWeek={selectedWeek}
-          isCurrentWeek={navegacaoNoFim}
-          onPreviousWeek={goToPreviousWeek}
-          onNextWeek={goToNextWeek}
-          onWeekDayClick={handleWeekDayClick}
-          onWeekShortcut={selectWeekShortcut}
-          getWeekLabel={getWeekLabel}
-          weekShortcuts={weekShortcuts}
-          weekStartsOn={WEEK_STARTS_ON}
-          hasFilters={hasFilters}
-          onLimparFiltros={limparFiltros}
-          totalCount={totalCount}
-          TODAS={TODAS}
-          TODOS={TODOS}
-        />
       </StickyPageHeader>
+
+      <FaturacaoToolbarSection
+        estacoes={estacoes}
+        estacaoId={estacaoId}
+        onEstacaoChange={(v) => {
+          setEstacaoId(v);
+          setPage(1);
+        }}
+        metodo={metodo}
+        onMetodoChange={(v) => {
+          setMetodo(v);
+          setPage(1);
+        }}
+        pesquisa={pesquisa}
+        onPesquisaChange={(v) => {
+          setPesquisa(v);
+          setPage(1);
+        }}
+        docTipo={docTipoFiltro}
+        onDocTipoChange={(v) => {
+          setDocTipoFiltro(v);
+          setPage(1);
+        }}
+        utilizador={utilizadorFiltro}
+        utilizadores={utilizadoresOpcoes}
+        onUtilizadorChange={(v) => {
+          setUtilizadorFiltro(v);
+          setPage(1);
+        }}
+        periodo={periodo}
+        onPeriodoChange={(v) => {
+          setPeriodo(v);
+          setPage(1);
+        }}
+        weekStart={weekStart}
+        weekEnd={weekEnd}
+        selectedWeek={selectedWeek}
+        isCurrentWeek={navegacaoNoFim}
+        onPreviousWeek={goToPreviousWeek}
+        onNextWeek={goToNextWeek}
+        onWeekDayClick={handleWeekDayClick}
+        onWeekShortcut={selectWeekShortcut}
+        getWeekLabel={getWeekLabel}
+        weekShortcuts={weekShortcuts}
+        weekStartsOn={WEEK_STARTS_ON}
+        hasFilters={hasFilters}
+        onLimparFiltros={limparFiltros}
+        totalCount={totalCount}
+        TODAS={TODAS}
+        TODOS={TODOS}
+      />
 
       <FaturacaoListaSection
         rows={rows}
