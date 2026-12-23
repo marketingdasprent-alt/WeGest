@@ -2,13 +2,16 @@ import type { Notificacao } from '@/types/notificacao';
 
 // O mapa mantém cada tipo com um destino honesto; tipos novos usam o fallback.
 export const TIPOS_NOTIFICACAO = [
+  'assistencia_ticket_aberto',
   'assistencia_ticket_aberto_demasiado_tempo',
+  'assistencia_ticket_resolvido',
   'cartao_frota_alterado',
   'contrato_alterado',
   'cobranca_em_atraso',
   'cobranca_gerada',
   'custo_sem_viatura',
   'contrato_renting_criado',
+  'contrato_renting_fechado_com_danos',
   'contrato_renting_renovacao_proxima',
   'contrato_renting_sem_checkin',
   'escalonamento',
@@ -16,8 +19,10 @@ export const TIPOS_NOTIFICACAO = [
   'lead_novo',
   'motorista_candidatura_parada',
   'motorista_carta_expirando',
+  'motorista_documento_enviado',
   'motorista_documento_pendente',
   'motorista_ficha_incompleta',
+  'motorista_km_registado',
   'motorista_licenca_tvde_expirando',
   'motorista_pendente',
   'motorista_recibo_por_validar',
@@ -88,6 +93,9 @@ const DESTINOS: Record<TipoNotificacao, DestinoNotificacao> = {
   // O trigger preenche `link` com /motoristas/<id>?tab=documentos; a rota base
   // é só rede de segurança para linhas sem link.
   motorista_documento_pendente: { label: 'Ver documentos', rota: '/motoristas' },
+  // Avisos que eram e-mail para a equipa; o trigger grava sempre o link.
+  motorista_documento_enviado: { label: 'Ver documentos', rota: '/motoristas' },
+  motorista_km_registado: { label: 'Ver viatura', rota: '/viaturas' },
   // Notificações do motorista seguem para o portal, não para uma rota de staff.
   motorista_ficha_incompleta: { label: 'Completar ficha', rota: '/motorista/painel' },
   motorista_reparacao_cobranca: { label: 'Ver conta', rota: '/motorista/painel' },
@@ -97,6 +105,7 @@ const DESTINOS: Record<TipoNotificacao, DestinoNotificacao> = {
   // a 2.ª alteração atrás da 1.ª); a mensagem diz qual é o contrato.
   contrato_alterado: { label: 'Ver contratos', rota: '/contratos' },
   contrato_renting_criado: { label: 'Ver contrato', rota: '/renting/contratos' },
+  contrato_renting_fechado_com_danos: { label: 'Ver contrato', rota: '/renting/contratos' },
   contrato_renting_renovacao_proxima: { label: 'Ver contrato', rota: '/renting/contratos' },
   contrato_renting_sem_checkin: { label: 'Ver contrato', rota: '/renting/contratos' },
   pedido_troca_kms: { label: 'Ver pedido', rota: '/renting/pedidos-kms' },
@@ -118,6 +127,8 @@ const DESTINOS: Record<TipoNotificacao, DestinoNotificacao> = {
 
   // ── Assistência e calendário ────────────────────────────────────────────
   assistencia_ticket_aberto_demasiado_tempo: { label: 'Ver ticket', rota: '/assistencia' },
+  assistencia_ticket_aberto: { label: 'Ver ticket', rota: '/assistencia' },
+  assistencia_ticket_resolvido: { label: 'Ver ticket', rota: '/assistencia' },
   escalonamento: { label: 'Ver evento', rota: '/calendario' },
 
   // ── Plataformas ─────────────────────────────────────────────────────────

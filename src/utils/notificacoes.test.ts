@@ -328,3 +328,19 @@ describe('lead_novo', () => {
     expect(TIPOS_NOTIFICACAO).toContain('lead_novo');
   });
 });
+
+describe('avisos da equipa que deixaram de ir por e-mail', () => {
+  it.each([
+    ['motorista_recibo_por_validar', '/motoristas/m1?tab=recibos', 'Ver recibos'],
+    ['motorista_documento_enviado', '/motoristas/m1?tab=documentos', 'Ver documentos'],
+    ['motorista_km_registado', '/viaturas/v1', 'Ver viatura'],
+    ['assistencia_ticket_aberto', '/assistencia/t1', 'Ver ticket'],
+    ['assistencia_ticket_resolvido', '/assistencia/t1', 'Ver ticket'],
+    ['contrato_renting_fechado_com_danos', '/renting/contratos/c1', 'Ver contrato'],
+  ])('%s abre o registo gravado pelo trigger', (tipo, link, label) => {
+    const n = fixture({ tipo, link });
+    expect(TIPOS_NOTIFICACAO).toContain(tipo);
+    expect(notificacaoLink(n)).toBe(link);
+    expect(notificacaoLabel(n)).toBe(label);
+  });
+});
