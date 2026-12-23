@@ -43,6 +43,7 @@ import {
   type AlteracaoMaterial,
 } from '@/components/renting/contratos/FecharContratoDialog';
 import { ContratoTabHistorico } from '@/components/renting/contratos/ContratoTabHistorico';
+import { DadosViaturaFechoCard } from '@/components/renting/contratos/DadosViaturaFechoCard';
 import { RealizarEntregaDialog } from '@/components/renting/contratos/RealizarEntregaDialog';
 import { ContratoTabAnexos } from '@/components/renting/contratos/ContratoTabAnexos';
 import { ContratoTabDanos } from '@/components/renting/contratos/ContratoTabDanos';
@@ -394,6 +395,14 @@ const ContratoForm = () => {
                   </TabsList>
 
                   <TabsContent value="geral" className="mt-4">
+                    {isEdit && contrato && (
+                      <DadosViaturaFechoCard
+                        contrato={contrato}
+                        tipoCombustivel={
+                          viaturasParaSelecao.find((v) => v.id === contrato.viatura_id)?.combustivel
+                        }
+                      />
+                    )}
                     <ContratoTabGeral
                       form={form}
                       clientes={clientes}
