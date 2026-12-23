@@ -1071,7 +1071,7 @@ export function useContratoForm(): UseContratoFormReturn {
     }
 
     const viatura = viaturas.find((v) => v.id === values.viatura_id);
-    const matriculaFinal = values.matricula || viatura?.matricula || null;
+    const matriculaFinal = viatura?.matricula || values.matricula || null;
 
     const payload: ContratoRentingInsert = {
       reserva_id: values.reserva_id,
@@ -1247,7 +1247,7 @@ export function useContratoForm(): UseContratoFormReturn {
         onSuccess: (novaId) => {
           const values = novaVersaoCtx.valores;
           const viatura = viaturas.find((v) => v.id === values.viatura_id);
-          const matriculaFinal = values.matricula || viatura?.matricula || null;
+          const matriculaFinal = viatura?.matricula || values.matricula || null;
           // Nada é recalculado aqui. criar_versao_contrato_renting já copiou
           // condutores, coberturas, extras e taxas do contrato antigo, tal e
           // qual — numa troca as condições transitam, não se refazem.

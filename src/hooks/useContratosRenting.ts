@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { semCodigo } from '@/types/codigoPorOrg';
+import { comMatriculaDaFicha, type ContratoComFicha } from '@/utils/matriculaContrato';
 import { motivoTvdeSemPreco } from '@/utils/precoContratoTvde';
 import { ehRegimeTvde } from '@shared/precoAluguer';
 import type { TablesUpdate } from '@/integrations/supabase/types';
@@ -60,6 +61,9 @@ export const CONTRATO_SELECT_COLUMNS = `
   deleted_at, created_by, updated_by, created_at, updated_at
 `;
 
+/** O que se lê de um contrato: as colunas e a matrícula da ficha da viatura. */
+export const CONTRATO_SELECT_LEITURA = `${CONTRATO_SELECT_COLUMNS}, viaturas(matricula)`;
+
 /** Junta a cada contrato o total em tempo real da view `contrato_renting_totais`. */
 export async function juntarTotais<T extends ContratoRenting>(contratos: T[]): Promise<T[]> {
   if (contratos.length === 0) return contratos;
@@ -101,7 +105,7 @@ export function useContratosRenting(options: UseContratosRentingOptions = {}) {
     queryFn: async (): Promise<ContratoRenting[]> => {
       let q = supabase
         .from('contratos_renting')
-        .select(CONTRATO_SELECT_COLUMNS)
+        .select(CONTRATO_SELECT_LEITURA)
         .is('deleted_at', null)
         .is('substituido_em', null)
         .order('data_inicio', { ascending: false })
@@ -114,7 +118,7 @@ export function useContratosRenting(options: UseContratosRentingOptions = {}) {
 
       const { data, error } = await q;
       if (error) throw error;
-      return juntarTotais((data ?? []) as unknown as ContratoRenting[]);
+      return juntarTotais(((data ?? []) as unknown as ContratoComFicha[]).map(comMatriculaDaFicha));
     },
     placeholderData: keepPreviousData,
     staleTime: 30_000,
@@ -223,12 +227,12 @@ export function useContratoRenting(id: string | null | undefined) {
       if (!id) return null;
       const { data, error } = await supabase
         .from('contratos_renting')
-        .select(CONTRATO_SELECT_COLUMNS)
+        .select(CONTRATO_SELECT_LEITURA)
         .eq('id', id)
         .is('deleted_at', null)
         .maybeSingle();
       if (error) throw error;
-      return data as unknown as ContratoRenting | null;
+      return data ? comMatriculaDaFicha(data as unknown as ContratoComFicha) : null;
     },
     enabled: !!id,
   });
@@ -295,10 +299,10 @@ export function useCreateContratoRenting() {
       const { data, error } = await supabase
         .from('contratos_renting')
         .insert(semCodigo<'contratos_renting'>(payload))
-        .select(CONTRATO_SELECT_COLUMNS)
+        .select(CONTRATO_SELECT_LEITURA)
         .single();
       if (error) throw error;
-      return data as unknown as ContratoRenting;
+      return comMatriculaDaFicha(data as unknown as ContratoComFicha);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QUERY_KEY_BASE });
@@ -336,10 +340,10 @@ export function useUpdateContratoRenting() {
         .from('contratos_renting')
         .update(patch)
         .eq('id', id)
-        .select(CONTRATO_SELECT_COLUMNS)
+        .select(CONTRATO_SELECT_LEITURA)
         .single();
       if (error) throw error;
-      return data as unknown as ContratoRenting;
+      return comMatriculaDaFicha(data as unknown as ContratoComFicha);
     },
     onSuccess: (guardado) => {
       // Semeia a cache do detalhe com o que o servidor devolveu, para fechar a
@@ -1212,11 +1216,11 @@ export function useContratoVersoes(contratoId: string | null | undefined) {
       const buscarPorId = async (id: string): Promise<ContratoRenting | null> => {
         const { data, error } = await supabase
           .from('contratos_renting')
-          .select(CONTRATO_SELECT_COLUMNS)
+          .select(CONTRATO_SELECT_LEITURA)
           .eq('id', id)
           .maybeSingle();
         if (error) throw error;
-        return data as unknown as ContratoRenting | null;
+        return data ? comMatriculaDaFicha(data as unknown as ContratoComFicha) : null;
       };
 
       // Sobe a cadeia via contrato_anterior_id até à mais antiga.
@@ -1237,13 +1241,13 @@ export function useContratoVersoes(contratoId: string | null | undefined) {
       for (;;) {
         const { data, error } = await supabase
           .from('contratos_renting')
-          .select(CONTRATO_SELECT_COLUMNS)
+          .select(CONTRATO_SELECT_LEITURA)
           .eq('contrato_anterior_id', cursorFrente)
           .limit(1)
           .maybeSingle();
         if (error) throw error;
         if (!data) break;
-        const linha = data as unknown as ContratoRenting;
+        const linha = comMatriculaDaFicha(data as unknown as ContratoComFicha);
         seguintes.push(linha);
         cursorFrente = linha.id;
       }

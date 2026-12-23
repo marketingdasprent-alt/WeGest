@@ -84,6 +84,16 @@ describe('useContratosPorMatricula', () => {
     );
   });
 
+  it('mostra a matrícula da ficha, não a cópia errada gravada no contrato', async () => {
+    respostas.contratos_renting = {
+      data: [contrato('a', 804, { matricula: 'BJ-50-GM', viaturas: { matricula: 'BJ-50-GL' } })],
+      error: null,
+    };
+    const { result } = correr('bj50gl');
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.[0].matricula).toBe('BJ-50-GL');
+  });
+
   it('descarta viaturas que o padrão largo apanhou por engano', async () => {
     respostas.viaturas = { data: [{ id: 'v9', matricula: 'BJ-51-0G-L' }], error: null };
     respostas.contratos_renting = {
