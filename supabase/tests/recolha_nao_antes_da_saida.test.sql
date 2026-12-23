@@ -18,8 +18,14 @@ insert into public.organizacoes (id, nome, codigo) values
   ('00000000-0000-0000-0000-0000007a0000', 'Org Recolha Saída', 'recolha-saida');
 insert into public.user_org_ativa (user_id, org_id) values
   ('00000000-0000-0000-0000-0000007a00ff', '00000000-0000-0000-0000-0000007a0000');
-insert into public.viaturas (id, org_id, matricula, marca, modelo) values
-  ('00000000-0000-0000-0000-0000007a0e01', '00000000-0000-0000-0000-0000007a0000', 'RS-01-AA', 'Toyota', 'Yaris');
+insert into public.viatura_marcas (id, org_id, nome) values
+  ('00000000-0000-0000-0000-0000007a0aa1', '00000000-0000-0000-0000-0000007a0000', 'Toyota');
+insert into public.viatura_modelos (id, org_id, marca_id, nome) values
+  ('00000000-0000-0000-0000-0000007a0ab1', '00000000-0000-0000-0000-0000007a0000',
+   '00000000-0000-0000-0000-0000007a0aa1', 'Yaris');
+insert into public.viaturas (id, org_id, matricula, marca_id, modelo_id) values
+  ('00000000-0000-0000-0000-0000007a0e01', '00000000-0000-0000-0000-0000007a0000', 'RS-01-AA',
+   '00000000-0000-0000-0000-0000007a0aa1', '00000000-0000-0000-0000-0000007a0ab1');
 insert into public.clientes (id, org_id, nome) values
   ('00000000-0000-0000-0000-0000007a0c01', '00000000-0000-0000-0000-0000007a0000', 'Cliente Recolha');
 insert into public.reservas (id, org_id, codigo, data_inicio, viatura_id, cliente_id, estado) values
