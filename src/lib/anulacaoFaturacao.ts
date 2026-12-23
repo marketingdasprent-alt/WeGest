@@ -5,6 +5,7 @@
  * continuava válida na KeyInvoice e na AT (23/12/2026).
  */
 import type { AnulacaoFaturaNoProvider } from './faturacao';
+import { hojeEmLisboa } from '../../supabase/functions/_shared/faturacao/anulacaoFatura';
 
 export type MotivoAnulacao =
   | 'dados_errados'
@@ -43,16 +44,18 @@ export function textoMotivoAnulacao(motivo: MotivoAnulacao, detalhe?: string | n
   return extra ? `${label}: ${extra}` : label;
 }
 
-/** Fatura de um mês anterior ao atual: o IVA desse mês pode já ter sido declarado. */
-export function faturaDeMesAnterior(
-  dataEmissao: string | null | undefined,
-  hoje = new Date()
-): boolean {
-  const m = /^(\d{4})-(\d{2})/.exec(dataEmissao ?? '');
-  if (!m) return false;
-  const mesFatura = Number(m[1]) * 12 + Number(m[2]);
-  const mesAtual = hoje.getFullYear() * 12 + hoje.getMonth() + 1;
-  return mesFatura < mesAtual;
+/** Fatura emitida hoje (dia de Lisboa). A KeyInvoice só anula faturas do próprio dia:
+ *  as outras corrigem-se por nota de crédito. */
+export function faturaDeHoje(dataEmissao: string | null | undefined, agora = new Date()): boolean {
+  const s = String(dataEmissao ?? '').trim();
+  if (!s) return false;
+  let dia = s;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const d = new Date(s);
+    if (Number.isNaN(d.getTime())) return false;
+    dia = hojeEmLisboa(d);
+  }
+  return dia === hojeEmLisboa(agora);
 }
 
 export interface CobrancaParaAnular {
@@ -70,8 +73,9 @@ export type ResultadoAnulacao =
       estado: 'anulada';
       noFornecedor: 'anulada' | 'ja_anulada' | 'sem_documento';
     }
-  /** Anulada no WeGest; falta a nota de crédito no programa de faturação. */
-  | { id: string; ref: string | null; estado: 'por_creditar' }
+  /** Anulada no WeGest; falta a nota de crédito no programa de faturação. aviso = o
+   *  motivo era de anular, mas a KeyInvoice já não anula esta fatura. */
+  | { id: string; ref: string | null; estado: 'por_creditar'; aviso?: string }
   | { id: string; ref: string | null; estado: 'erro'; erro: string };
 
 export interface DepsAnulacao {
@@ -110,6 +114,17 @@ export async function anularCobrancas(
     }
     if (viaDoMotivo(escolha.motivo) === 'anular') {
       const r = await deps.anularNoFornecedor(alvo.id, escolha.texto);
+      if (!r.ok && r.soNotaCredito) {
+        // Fatura de outro dia: a KeyInvoice já não a anula (nada foi pedido lá). Segue
+        // pelo caminho da nota de crédito, como os outros motivos.
+        try {
+          await deps.anularLocal(alvo.id);
+          resultados.push({ ...base, estado: 'por_creditar', aviso: r.error });
+        } catch (e) {
+          resultados.push({ ...base, estado: 'erro', erro: `${nome}: ${mensagemDe(e)}` });
+        }
+        continue;
+      }
       if (!r.ok) {
         resultados.push({
           ...base,

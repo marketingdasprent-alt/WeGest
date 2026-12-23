@@ -10,7 +10,7 @@ vi.mock('@/lib/faturacao', () => ({ anularFaturaNoProvider: anularMock }));
 
 import { AnularFaturaFornecedorDialog, MotivoAnulacaoFatura } from './AnulacaoFatura';
 
-const alvo = { cobrancaId: 'cob-1', ref: '4 67/10', mesAnterior: true };
+const alvo = { cobrancaId: 'cob-1', ref: '4 67/10' };
 
 describe('AnularFaturaFornecedorDialog', () => {
   beforeEach(() => {
@@ -27,7 +27,7 @@ describe('AnularFaturaFornecedorDialog', () => {
     expect(screen.queryByText('Valor errado ou fatura em duplicado')).toBeNull();
   });
 
-  it('anula na KeyInvoice com o motivo escrito e avisa do IVA de mês anterior', async () => {
+  it('anula na KeyInvoice com o motivo escrito', async () => {
     anularMock.mockResolvedValue({ ok: true, numero: '4 67/10' });
     const onAnulada = vi.fn();
     const onOpenChange = vi.fn();
@@ -35,7 +35,6 @@ describe('AnularFaturaFornecedorDialog', () => {
       <AnularFaturaFornecedorDialog alvo={alvo} onOpenChange={onOpenChange} onAnulada={onAnulada} />
     );
     fireEvent.click(screen.getByRole('radio', { name: 'O aluguer não chegou a acontecer' }));
-    expect(screen.getByText(/declaração de substituição/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Detalhe (opcional)'), {
       target: { value: 'cliente desistiu' },
     });
@@ -75,11 +74,24 @@ describe('MotivoAnulacaoFatura', () => {
         onMotivo={() => {}}
         detalhe=""
         onDetalhe={() => {}}
-        mesAnterior
+        deOutroDia
       />
     );
     expect(screen.getAllByRole('radio')).toHaveLength(4);
     expect(screen.getByText(/abre logo a nota de crédito/)).toBeInTheDocument();
-    expect(screen.queryByText(/declaração de substituição/)).toBeNull();
+    expect(screen.queryByText(/só anula faturas do próprio dia/)).toBeNull();
+  });
+
+  it('motivo de anular com fatura de outro dia avisa que segue por nota de crédito', () => {
+    render(
+      <MotivoAnulacaoFatura
+        motivo="dados_errados"
+        onMotivo={() => {}}
+        detalhe=""
+        onDetalhe={() => {}}
+        deOutroDia
+      />
+    );
+    expect(screen.getByText(/só anula faturas do próprio dia/)).toBeInTheDocument();
   });
 });

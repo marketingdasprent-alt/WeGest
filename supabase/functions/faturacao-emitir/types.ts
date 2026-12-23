@@ -137,6 +137,8 @@ export interface DocumentoNoProvider {
   taxTotal: number | null;
   vatin: string | null;
   voided: boolean;
+  /** Data do documento (AAAA-MM-DD), quando o provider a devolve. */
+  data?: string | null;
 }
 
 /** Contrato que cada provider de faturação implementa. */
@@ -155,9 +157,15 @@ export interface FaturacaoProvider {
    *  não der para confirmar se o documento de anulação foi criado. */
   voidDocument?(input: VoidDocumentInput, cfg: ProviderConfig): Promise<DocumentoDeAnulacao>;
   /** Anula uma fatura (FT/FR) já emitida. Opcional: sem ele a fatura tem de ser anulada
-   *  à mão no provider. jaAnulada = já estava anulada antes deste pedido. Lança Error se o
-   *  provider recusar (nada mudou) e EmissaoAmbiguaError se não der para confirmar. */
-  voidInvoice?(input: VoidInvoiceInput, cfg: ProviderConfig): Promise<{ jaAnulada: boolean }>;
+   *  à mão no provider. jaAnulada = já estava anulada antes deste pedido. notaCredito =
+   *  o provider emitiu essa nota de crédito em vez de anular (a fatura continua emitida).
+   *  Lança FaturaSoPorNotaCreditoError se a fatura já só se corrige por nota de crédito
+   *  (nada foi pedido), Error se o provider recusar (nada mudou) e EmissaoAmbiguaError
+   *  se não der para confirmar. */
+  voidInvoice?(
+    input: VoidInvoiceInput,
+    cfg: ProviderConfig
+  ): Promise<{ jaAnulada: boolean; notaCredito?: string }>;
   /** Confirma se o provider tem o doctype do tipo indicado configurado (config da org OU fallback do deployment). Usado no pré-voo, antes de se aceitar criar um acordo de parcelamento. */
   hasDoctype(tipo: EmitInput['tipo'], cfg: ProviderConfig): boolean;
   /** Lê um documento já emitido no provider. Opcional: sem ele não há teto de NC pelo total do provider. Lança se não conseguir ler. */

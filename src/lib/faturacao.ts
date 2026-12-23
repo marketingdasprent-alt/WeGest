@@ -345,6 +345,11 @@ export interface AnulacaoFaturaNoProvider {
   comNotasCredito?: boolean;
   /** O WeGest não tem a fatura desta cobrança: nada para anular lá. */
   semFatura?: boolean;
+  /** A KeyInvoice só anula faturas do próprio dia: esta segue por nota de crédito
+   *  (nada foi pedido lá). */
+  soNotaCredito?: boolean;
+  /** A KeyInvoice emitiu esta nota de crédito em vez de anular. */
+  notaCreditoKeyinvoice?: string;
 }
 
 /**
@@ -363,6 +368,8 @@ export async function anularFaturaNoProvider(
       ja_anulada?: boolean;
       com_notas_credito?: boolean;
       sem_fatura?: boolean;
+      so_nota_credito?: boolean;
+      nota_credito_keyinvoice?: string;
     }>(FN, { body: { action: 'void_invoice', cobranca_id: cobrancaId, motivo } });
     if (error)
       return { ok: false, error: error.message || 'Falha a contactar o serviço de faturação.' };
@@ -373,6 +380,8 @@ export async function anularFaturaNoProvider(
         numero: data?.numero || undefined,
         comNotasCredito: data?.com_notas_credito === true,
         semFatura: data?.sem_fatura === true,
+        soNotaCredito: data?.so_nota_credito === true,
+        notaCreditoKeyinvoice: data?.nota_credito_keyinvoice || undefined,
       };
     }
     return { ok: true, numero: data.numero || undefined, jaAnulada: data.ja_anulada === true };

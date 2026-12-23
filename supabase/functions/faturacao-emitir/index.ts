@@ -66,7 +66,9 @@ import {
 } from '../_shared/faturacao/notaDebito.ts';
 import {
   escolherFaturaDaCobranca,
+  FaturaSoPorNotaCreditoError,
   mensagemFaturaComNotaCredito,
+  mensagemNotaCreditoEmVezDeAnular,
   notasCreditoDaFatura,
 } from '../_shared/faturacao/anulacaoFatura.ts';
 import {
@@ -1080,6 +1082,8 @@ serve(async (req) => {
   // O "Anular faturação" só anulava dentro do WeGest e a fatura continuava válida na
   // KeyInvoice e na AT (23/12/2026). Primeiro anula-se lá; se recusar, nada muda no
   // WeGest. O documento vem sempre da tabela invoices, filtrada pela org do chamador.
+  // A KeyInvoice só anula faturas do próprio dia: as outras respondem so_nota_credito
+  // sem nada ser pedido lá, e o ecrã segue por nota de crédito.
   if (payload.action === 'void_invoice') {
     try {
       const motivo = (payload.motivo ?? '').trim();
@@ -1193,20 +1197,70 @@ serve(async (req) => {
           error: 'Este programa de faturação não permite anular por aqui. Anule o documento lá.',
         });
       }
-      const { jaAnulada } = await adapter.voidInvoice(
-        {
-          doctype: documento.provider_doctype,
-          docnum: documento.provider_docnum,
-          docseries: documento.serie ?? undefined,
-          motivo,
-        },
-        cfg
-      );
 
       const rawAnterior =
         inv.raw_response && typeof inv.raw_response === 'object' && !Array.isArray(inv.raw_response)
           ? (inv.raw_response as Record<string, unknown>)
           : { original: inv.raw_response ?? null };
+      const ncAnterior = (rawAnterior.anulacao as { nota_credito_keyinvoice?: string } | undefined)
+        ?.nota_credito_keyinvoice;
+      if (ncAnterior) {
+        return json({
+          success: false,
+          nota_credito_keyinvoice: ncAnterior,
+          numero,
+          error: mensagemNotaCreditoEmVezDeAnular(numero, ncAnterior),
+        });
+      }
+
+      let resultado: { jaAnulada: boolean; notaCredito?: string };
+      try {
+        resultado = await adapter.voidInvoice(
+          {
+            doctype: documento.provider_doctype,
+            docnum: documento.provider_docnum,
+            docseries: documento.serie ?? undefined,
+            motivo,
+          },
+          cfg
+        );
+      } catch (e) {
+        if (e instanceof FaturaSoPorNotaCreditoError) {
+          return json({ success: false, so_nota_credito: true, numero, error: e.message });
+        }
+        throw e;
+      }
+      const { jaAnulada, notaCredito } = resultado;
+
+      if (notaCredito) {
+        // A KeyInvoice emitiu uma NC pelo total em vez de anular: a fatura continua
+        // emitida. Fica registada aqui para não se pedir outra anulação nem outra NC.
+        const notaNc = `A KeyInvoice emitiu a nota de crédito ${notaCredito} em vez de anular: ${motivo}`;
+        const { error: ncUpdErr } = await serviceClient()
+          .from('invoices')
+          .update({
+            raw_response: {
+              ...rawAnterior,
+              anulacao: { motivo, em: new Date().toISOString(), nota_credito_keyinvoice: notaCredito },
+            },
+            observacoes: inv.observacoes ? `${inv.observacoes} | ${notaNc}` : notaNc,
+          })
+          .eq('id', inv.id)
+          .eq('org_id', orgId)
+          .eq('status', 'emitida');
+        console.error('[faturacao-emitir] void_invoice: KeyInvoice emitiu NC em vez de anular', {
+          invoice_id: inv.id,
+          nota_credito: notaCredito,
+          registo: ncUpdErr?.message ?? 'ok',
+        });
+        return json({
+          success: false,
+          nota_credito_keyinvoice: notaCredito,
+          numero,
+          error: mensagemNotaCreditoEmVezDeAnular(numero, notaCredito),
+        });
+      }
+
       const nota = `Anulada no programa de faturação: ${motivo}`;
       const { error: updErr } = await serviceClient()
         .from('invoices')
