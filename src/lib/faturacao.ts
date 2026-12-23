@@ -377,7 +377,10 @@ export async function anularFaturaNoProvider(
     }
     return { ok: true, numero: data.numero || undefined, jaAnulada: data.ja_anulada === true };
   } catch (e) {
-    return { ok: false, error: (e as Error)?.message || 'Falha a contactar o serviço de faturação.' };
+    return {
+      ok: false,
+      error: (e as Error)?.message || 'Falha a contactar o serviço de faturação.',
+    };
   }
 }
 

@@ -24,10 +24,12 @@ describe('escolherFaturaDaCobranca', () => {
   });
 
   it('sem número gravado: a única emitida', () => {
-    expect(escolherFaturaDaCobranca([ft('a', '4 67/9', 'erro'), ft('b', '4 67/10')], null)).toEqual({
-      tipo: 'fatura',
-      fatura: ft('b', '4 67/10'),
-    });
+    expect(escolherFaturaDaCobranca([ft('a', '4 67/9', 'erro'), ft('b', '4 67/10')], null)).toEqual(
+      {
+        tipo: 'fatura',
+        fatura: ft('b', '4 67/10'),
+      }
+    );
   });
 
   it('já anulada, nenhuma, ou várias emitidas sem número que desempate', () => {

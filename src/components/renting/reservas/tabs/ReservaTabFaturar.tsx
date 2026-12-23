@@ -385,7 +385,8 @@ export function ReservaTabFaturar({ reserva }: Props) {
         }
       } else {
         setAnularOpen(false);
-        if (paraNc.length > 0 || ncFila.length > 0) abrirNotasCredito([...ncFila, ...paraNc], texto);
+        if (paraNc.length > 0 || ncFila.length > 0)
+          abrirNotasCredito([...ncFila, ...paraNc], texto);
       }
     } catch (e: any) {
       console.error('Erro ao anular faturação da reserva:', e);
@@ -873,8 +874,7 @@ export function ReservaTabFaturar({ reserva }: Props) {
         jaCreditado={ncAutoAlvo ? (ncPorCobranca[ncAutoAlvo.id] ?? 0) : 0}
         defaultMotivo={
           ncAutoAlvo
-            ? (ncMotivo ??
-              `Anulação da fatura ${ncAutoAlvo.documento_externo_ref ?? ''}`.trim())
+            ? (ncMotivo ?? `Anulação da fatura ${ncAutoAlvo.documento_externo_ref ?? ''}`.trim())
             : undefined
         }
         onEmitida={refetchAll}

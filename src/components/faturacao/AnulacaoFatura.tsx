@@ -155,8 +155,8 @@ export function AnularFaturaFornecedorDialog({
           <DialogTitle>Anular a fatura {alvo?.ref ?? ''}</DialogTitle>
           <DialogDescription>
             Já está anulada no WeGest. Isto anula-a também no programa de faturação, sem nota de
-            crédito. Se o caso for valor errado, duplicado ou aluguer cancelado depois, use
-            “Emitir Nota de Crédito”.
+            crédito. Se o caso for valor errado, duplicado ou aluguer cancelado depois, use “Emitir
+            Nota de Crédito”.
           </DialogDescription>
         </DialogHeader>
         <MotivoAnulacaoFatura
@@ -169,7 +169,10 @@ export function AnularFaturaFornecedorDialog({
           mesAnterior={!!alvo?.mesAnterior}
         />
         {erro && (
-          <p role="alert" className="rounded-md border border-rose-300 bg-rose-50 p-2 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+          <p
+            role="alert"
+            className="rounded-md border border-rose-300 bg-rose-50 p-2 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+          >
             {erro}
           </p>
         )}

@@ -500,9 +500,7 @@ export function ContratoTabFaturar({ contrato }: Props) {
           feitas.size === ativas.length
             ? 'Faturação anulada — o contrato voltou a "não faturado".'
             : `${feitas.size} fatura(s) anulada(s).`;
-        toast.success(
-          noFornecedor > 0 ? `${base} Também anulada no programa de faturação.` : base
-        );
+        toast.success(noFornecedor > 0 ? `${base} Também anulada no programa de faturação.` : base);
         qc.invalidateQueries({ queryKey: ['renting'] });
         qc.invalidateQueries({ queryKey: ['contrato-historico', contrato.id] });
         qc.invalidateQueries({ queryKey: ['invoices-by-contrato', contrato.id] });
@@ -519,7 +517,8 @@ export function ContratoTabFaturar({ contrato }: Props) {
         }
       } else {
         setAnularOpen(false);
-        if (paraNc.length > 0 || ncFila.length > 0) abrirNotasCredito([...ncFila, ...paraNc], texto);
+        if (paraNc.length > 0 || ncFila.length > 0)
+          abrirNotasCredito([...ncFila, ...paraNc], texto);
       }
     } catch (e: any) {
       console.error('Erro ao anular faturação:', e);
@@ -1261,8 +1260,7 @@ export function ContratoTabFaturar({ contrato }: Props) {
         jaCreditado={ncAutoAlvo ? (ncPorCobranca[ncAutoAlvo.id] ?? 0) : 0}
         defaultMotivo={
           ncAutoAlvo
-            ? (ncMotivo ??
-              `Anulação da fatura ${ncAutoAlvo.documento_externo_ref ?? ''}`.trim())
+            ? (ncMotivo ?? `Anulação da fatura ${ncAutoAlvo.documento_externo_ref ?? ''}`.trim())
             : undefined
         }
         onEmitida={refetchAll}
@@ -1293,8 +1291,8 @@ export function ContratoTabFaturar({ contrato }: Props) {
               (ciclos de faturação diferentes). Os lançamentos na conta-corrente das selecionadas
               (cobrança, recibos e notas de crédito) são estornados — o saldo fica a zero. Se
               anulares todas, o contrato volta a <b>"não faturado"</b> e fica re-faturável. Nas
-              faturas já emitidas no programa de faturação, o motivo decide se a fatura é anulada
-              lá ou corrigida por nota de crédito.
+              faturas já emitidas no programa de faturação, o motivo decide se a fatura é anulada lá
+              ou corrigida por nota de crédito.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-1.5 max-h-64 overflow-y-auto rounded-md border p-2">

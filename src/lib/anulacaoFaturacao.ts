@@ -6,7 +6,11 @@
  */
 import type { AnulacaoFaturaNoProvider } from './faturacao';
 
-export type MotivoAnulacao = 'dados_errados' | 'nao_aconteceu' | 'valor_errado' | 'cancelado_depois';
+export type MotivoAnulacao =
+  | 'dados_errados'
+  | 'nao_aconteceu'
+  | 'valor_errado'
+  | 'cancelado_depois';
 export type ViaAnulacao = 'anular' | 'nota_credito';
 
 export const MOTIVOS_ANULACAO: ReadonlyArray<{
@@ -40,7 +44,10 @@ export function textoMotivoAnulacao(motivo: MotivoAnulacao, detalhe?: string | n
 }
 
 /** Fatura de um mês anterior ao atual: o IVA desse mês pode já ter sido declarado. */
-export function faturaDeMesAnterior(dataEmissao: string | null | undefined, hoje = new Date()): boolean {
+export function faturaDeMesAnterior(
+  dataEmissao: string | null | undefined,
+  hoje = new Date()
+): boolean {
   const m = /^(\d{4})-(\d{2})/.exec(dataEmissao ?? '');
   if (!m) return false;
   const mesFatura = Number(m[1]) * 12 + Number(m[2]);
@@ -57,7 +64,12 @@ export interface CobrancaParaAnular {
 }
 
 export type ResultadoAnulacao =
-  | { id: string; ref: string | null; estado: 'anulada'; noFornecedor: 'anulada' | 'ja_anulada' | 'sem_documento' }
+  | {
+      id: string;
+      ref: string | null;
+      estado: 'anulada';
+      noFornecedor: 'anulada' | 'ja_anulada' | 'sem_documento';
+    }
   /** Anulada no WeGest; falta a nota de crédito no programa de faturação. */
   | { id: string; ref: string | null; estado: 'por_creditar' }
   | { id: string; ref: string | null; estado: 'erro'; erro: string };

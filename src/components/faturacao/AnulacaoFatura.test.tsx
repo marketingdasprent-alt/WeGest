@@ -19,7 +19,9 @@ describe('AnularFaturaFornecedorDialog', () => {
   });
 
   it('só deixa anular com motivo, e só mostra os motivos que anulam', () => {
-    render(<AnularFaturaFornecedorDialog alvo={alvo} onOpenChange={() => {}} onAnulada={() => {}} />);
+    render(
+      <AnularFaturaFornecedorDialog alvo={alvo} onOpenChange={() => {}} onAnulada={() => {}} />
+    );
     expect(screen.getByRole('button', { name: 'Anular fatura' })).toBeDisabled();
     expect(screen.getAllByRole('radio')).toHaveLength(2);
     expect(screen.queryByText('Valor errado ou fatura em duplicado')).toBeNull();
@@ -55,7 +57,9 @@ describe('AnularFaturaFornecedorDialog', () => {
       error: 'A fatura 4 67/10 já tem nota de crédito (7 68/4) e não pode ser anulada.',
     });
     const onAnulada = vi.fn();
-    render(<AnularFaturaFornecedorDialog alvo={alvo} onOpenChange={() => {}} onAnulada={onAnulada} />);
+    render(
+      <AnularFaturaFornecedorDialog alvo={alvo} onOpenChange={() => {}} onAnulada={onAnulada} />
+    );
     fireEvent.click(screen.getByRole('radio', { name: /Dados do cliente/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Anular fatura' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('7 68/4');
