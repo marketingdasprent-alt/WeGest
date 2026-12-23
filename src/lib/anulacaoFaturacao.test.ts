@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   anularCobrancas,
-  faturaDeMesAnterior,
+  faturaDeHoje,
   textoMotivoAnulacao,
   viaDoMotivo,
 } from './anulacaoFaturacao';
@@ -36,12 +36,16 @@ describe('motivos da anulação', () => {
     );
   });
 
-  it('avisa do IVA só em faturas de meses anteriores', () => {
-    const hoje = new Date(2026, 11, 23);
-    expect(faturaDeMesAnterior('2026-12-01', hoje)).toBe(false);
-    expect(faturaDeMesAnterior('2026-11-30T10:00:00Z', hoje)).toBe(true);
-    expect(faturaDeMesAnterior('2025-12-31', hoje)).toBe(true);
-    expect(faturaDeMesAnterior(null, hoje)).toBe(false);
+  it('só a fatura de hoje (dia de Lisboa) se anula na KeyInvoice', () => {
+    const agora = new Date('2026-12-23T15:00:00Z');
+    expect(faturaDeHoje('2026-12-23', agora)).toBe(true);
+    expect(faturaDeHoje('2026-12-22', agora)).toBe(false);
+    expect(faturaDeHoje('2026-12-23T09:30:00+00:00', agora)).toBe(true);
+    expect(faturaDeHoje('2026-06-23', agora)).toBe(false);
+    expect(faturaDeHoje(null, agora)).toBe(false);
+    expect(faturaDeHoje('lixo', agora)).toBe(false);
+    // 23:30 UTC no verão já é o dia seguinte em Lisboa.
+    expect(faturaDeHoje('2026-07-01T23:30:00Z', new Date('2026-07-02T08:00:00Z'))).toBe(true);
   });
 });
 
@@ -55,6 +59,15 @@ describe('anularCobrancas', () => {
     expect(d.ordem).toEqual(['fornecedor:c1', 'local:c1']);
     expect(d.anularNoFornecedor).toHaveBeenCalledWith('c1', 'NIF errado');
     expect(r).toEqual([{ id: 'c1', ref: '4 67/10', estado: 'anulada', noFornecedor: 'anulada' }]);
+  });
+
+  it('fatura de outro dia: segue por nota de crédito, com o aviso da KeyInvoice', async () => {
+    const aviso =
+      'A KeyInvoice só anula faturas do próprio dia: a fatura 4 67/10 (de 04/12/2026) corrige-se por nota de crédito.';
+    const d = deps({ fornecedor: { ok: false, soNotaCredito: true, error: aviso } });
+    const r = await anularCobrancas([{ id: 'c1', ref: '4 67/10', fiscal: true }], escolhaAnular, d);
+    expect(d.ordem).toEqual(['fornecedor:c1', 'local:c1']);
+    expect(r).toEqual([{ id: 'c1', ref: '4 67/10', estado: 'por_creditar', aviso }]);
   });
 
   it('KeyInvoice recusa: nada muda no WeGest e o erro dela chega ao ecrã', async () => {

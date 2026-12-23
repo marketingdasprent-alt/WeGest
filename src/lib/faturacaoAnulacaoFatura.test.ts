@@ -2,8 +2,13 @@ import { describe, it, expect } from 'vitest';
 import {
   eRespostaJaAnulada,
   escolherFaturaDaCobranca,
+  faturaSoPorNotaCredito,
+  hojeEmLisboa,
   mensagemFaturaComNotaCredito,
+  mensagemNotaCreditoEmVezDeAnular,
   mensagemRecusaAnulacao,
+  mensagemSoNotaCredito,
+  notaCreditoNaResposta,
   notasCreditoDaFatura,
 } from '../../supabase/functions/_shared/faturacao/anulacaoFatura';
 
@@ -84,5 +89,44 @@ describe('respostas da KeyInvoice ao anular', () => {
     expect(eRespostaJaAnulada('Documento está anulado')).toBe(true);
     expect(eRespostaJaAnulada('Documento está considerado no recibo 9 9/17')).toBe(false);
     expect(eRespostaJaAnulada(undefined)).toBe(false);
+  });
+});
+
+describe('só se anula a fatura do próprio dia', () => {
+  it('hoje é o dia de Lisboa', () => {
+    expect(hojeEmLisboa(new Date('2026-12-23T23:30:00Z'))).toBe('2026-12-23');
+    expect(hojeEmLisboa(new Date('2026-07-01T23:30:00Z'))).toBe('2026-07-02');
+  });
+
+  it('fatura de outro dia ou sem data segue por nota de crédito', () => {
+    expect(faturaSoPorNotaCredito('2026-12-23', '2026-12-23')).toBe(false);
+    expect(faturaSoPorNotaCredito('2026-06-23', '2026-12-23')).toBe(true);
+    expect(faturaSoPorNotaCredito('2026-12-24', '2026-12-23')).toBe(true);
+    expect(faturaSoPorNotaCredito(null, '2026-12-23')).toBe(true);
+    expect(mensagemSoNotaCredito('4 67/10', '2026-12-04')).toBe(
+      'A KeyInvoice só anula faturas do próprio dia: a fatura 4 67/10 (de 04/12/2026) corrige-se por nota de crédito.'
+    );
+  });
+
+  it('resposta com outro documento = nota de crédito emitida em vez de anular (DEMO 4 4/8)', () => {
+    const fatura = { doctype: '4', serie: '4', docnum: '8' };
+    expect(
+      notaCreditoNaResposta(
+        { DocType: '7', DocSeries: '7', DocNum: '25', FullDocNumber: '7 7/25' },
+        fatura
+      )
+    ).toBe('7 7/25');
+    expect(notaCreditoNaResposta({ DocType: '7', DocSeries: '7', DocNum: '25' }, fatura)).toBe(
+      '7 7/25'
+    );
+    // Anulação feita (DEMO 4 4/223): a resposta não traz documento.
+    expect(
+      notaCreditoNaResposta({ Voided: 1, Message: 'Documento anulado com sucesso' }, fatura)
+    ).toBeNull();
+    expect(notaCreditoNaResposta({ DocType: '4', DocSeries: '4', DocNum: '8' }, fatura)).toBeNull();
+    expect(notaCreditoNaResposta(undefined, fatura)).toBeNull();
+    expect(mensagemNotaCreditoEmVezDeAnular('4 4/8', '7 7/25')).toContain(
+      'Não emita outra nota de crédito'
+    );
   });
 });

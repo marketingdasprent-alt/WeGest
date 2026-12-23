@@ -61,7 +61,7 @@ import {
 } from '@/lib/faturacao';
 import {
   anularCobrancas,
-  faturaDeMesAnterior,
+  faturaDeHoje,
   textoMotivoAnulacao,
   type MotivoAnulacao,
 } from '@/lib/anulacaoFaturacao';
@@ -168,7 +168,6 @@ export function ContratoTabFaturar({ contrato }: Props) {
   const [anularFaturaAlvo, setAnularFaturaAlvo] = useState<{
     cobrancaId: string;
     ref: string | null;
-    mesAnterior: boolean;
   } | null>(null);
   const [enviarInvoice, setEnviarInvoice] = useState<InvoiceMetadata | null>(null);
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null);
@@ -430,8 +429,8 @@ export function ContratoTabFaturar({ contrato }: Props) {
     (c) => (c.estado === 'emitida' || c.estado === 'paga') && cobrancasSelecionadas.has(c.id)
   );
   const anulacaoPedeMotivo = selecionadasParaAnular.some(ehFiscal);
-  const anulacaoMesAnterior = selecionadasParaAnular.some(
-    (c) => ehFiscal(c) && faturaDeMesAnterior(dataDaFatura(c))
+  const anulacaoDeOutroDia = selecionadasParaAnular.some(
+    (c) => ehFiscal(c) && !faturaDeHoje(dataDaFatura(c))
   );
 
   function abrirNotasCredito(fila: CobrancaRow[], motivo: string | null) {
@@ -505,6 +504,10 @@ export function ContratoTabFaturar({ contrato }: Props) {
         qc.invalidateQueries({ queryKey: ['contrato-historico', contrato.id] });
         qc.invalidateQueries({ queryKey: ['invoices-by-contrato', contrato.id] });
         refetchAll();
+      }
+
+      for (const r of resultados) {
+        if (r.estado === 'por_creditar' && r.aviso) toast.info(r.aviso);
       }
 
       if (erros.length > 0) {
@@ -1142,21 +1145,22 @@ export function ContratoTabFaturar({ contrato }: Props) {
                 <span className="font-medium whitespace-nowrap">
                   {formatCurrency(c.valor_total)}
                 </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 gap-1.5 text-xs text-rose-600 dark:text-rose-400"
-                  onClick={() =>
-                    setAnularFaturaAlvo({
-                      cobrancaId: c.id,
-                      ref: c.documento_externo_ref,
-                      mesAnterior: faturaDeMesAnterior(dataDaFatura(c)),
-                    })
-                  }
-                >
-                  Anular fatura
-                </Button>
+                {faturaDeHoje(dataDaFatura(c)) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1.5 text-xs text-rose-600 dark:text-rose-400"
+                    onClick={() =>
+                      setAnularFaturaAlvo({
+                        cobrancaId: c.id,
+                        ref: c.documento_externo_ref,
+                      })
+                    }
+                  >
+                    Anular fatura
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -1349,7 +1353,7 @@ export function ContratoTabFaturar({ contrato }: Props) {
               detalhe={detalheAnulacao}
               onDetalhe={setDetalheAnulacao}
               disabled={anularBusy}
-              mesAnterior={anulacaoMesAnterior}
+              deOutroDia={anulacaoDeOutroDia}
             />
           )}
           {errosAnulacao.length > 0 && (

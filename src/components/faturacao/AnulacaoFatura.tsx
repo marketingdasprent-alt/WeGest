@@ -30,7 +30,7 @@ export function MotivoAnulacaoFatura({
   onDetalhe,
   disabled,
   apenasAnular = false,
-  mesAnterior = false,
+  deOutroDia = false,
 }: {
   motivo: MotivoAnulacao | null;
   onMotivo: (m: MotivoAnulacao) => void;
@@ -39,8 +39,8 @@ export function MotivoAnulacaoFatura({
   disabled?: boolean;
   /** Só os motivos que anulam (a fatura já está anulada no WeGest). */
   apenasAnular?: boolean;
-  /** Há fatura de um mês anterior: avisa da declaração de IVA. */
-  mesAnterior?: boolean;
+  /** Há fatura que não é de hoje: a KeyInvoice já não a anula. */
+  deOutroDia?: boolean;
 }) {
   const opcoes = MOTIVOS_ANULACAO.filter((m) => !apenasAnular || m.via === 'anular');
   const via = motivo ? viaDoMotivo(motivo) : null;
@@ -88,11 +88,11 @@ export function MotivoAnulacaoFatura({
           WeGest e abre logo a nota de crédito, já preenchida com o valor por creditar.
         </p>
       )}
-      {via === 'anular' && mesAnterior && (
+      {via === 'anular' && deOutroDia && (
         <p className="flex gap-1.5 text-xs text-amber-700 dark:text-amber-400">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-          Fatura de um mês anterior: se o IVA desse mês já foi declarado, anular obriga a uma
-          declaração de substituição. Fale com a contabilidade.
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />A KeyInvoice só anula faturas do
+          próprio dia. As de outros dias seguem por nota de crédito: a faturação é anulada no WeGest
+          e abre logo a nota de crédito, já preenchida.
         </p>
       )}
     </div>
@@ -106,7 +106,7 @@ export function AnularFaturaFornecedorDialog({
   onOpenChange,
   onAnulada,
 }: {
-  alvo: { cobrancaId: string; ref: string | null; mesAnterior: boolean } | null;
+  alvo: { cobrancaId: string; ref: string | null } | null;
   onOpenChange: (open: boolean) => void;
   onAnulada: () => void;
 }) {
@@ -166,7 +166,6 @@ export function AnularFaturaFornecedorDialog({
           onDetalhe={setDetalhe}
           disabled={busy}
           apenasAnular
-          mesAnterior={!!alvo?.mesAnterior}
         />
         {erro && (
           <p

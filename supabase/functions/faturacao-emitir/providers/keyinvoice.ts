@@ -29,7 +29,12 @@ import {
 } from '../../_shared/faturacao/notaDebito.ts';
 import {
   eRespostaJaAnulada,
+  FaturaSoPorNotaCreditoError,
+  faturaSoPorNotaCredito,
+  hojeEmLisboa,
   mensagemRecusaAnulacao,
+  mensagemSoNotaCredito,
+  notaCreditoNaResposta,
 } from '../../_shared/faturacao/anulacaoFatura.ts';
 import {
   mensagemArtigoRecusado,
@@ -151,6 +156,7 @@ async function lerDocumento(
         taxTotal: opcional(d.Data.TaxTotal),
         vatin: d.Data.VATIN != null ? String(d.Data.VATIN) : null,
         voided: d.Data.Voided != null && Number(d.Data.Voided) !== 0,
+        data: d.Data.Date != null ? String(d.Data.Date) : null,
       };
     }
     console.error('[keyinvoice] getDocument sem GrossTotal:', d?.ErrorMessage ?? 'sem Data', {
@@ -562,9 +568,13 @@ export const keyInvoiceProvider: FaturacaoProvider = {
     };
   },
 
-  async voidInvoice(input: VoidInvoiceInput, cfg): Promise<{ jaAnulada: boolean }> {
-    // setDocumentVoid anula a fatura e não emite nota de crédito. Repetir é seguro: lê-se
-    // primeiro e uma fatura já anulada não volta a ser pedida.
+  async voidInvoice(
+    input: VoidInvoiceInput,
+    cfg
+  ): Promise<{ jaAnulada: boolean; notaCredito?: string }> {
+    // setDocumentVoid só anula a fatura do próprio dia: a uma de um dia anterior responde
+    // com uma nota de crédito pelo valor total (DEMO, 23/12/2026). Lê-se sempre primeiro:
+    // já anulada não volta a ser pedida e a de outro dia nem chega a ser pedida.
     const r = resolve(cfg);
     const doctype = String(input.doctype);
     if (doctype !== String(r.doctypes.FT) && doctype !== String(r.doctypes.FR)) {
@@ -581,7 +591,13 @@ export const keyInvoiceProvider: FaturacaoProvider = {
     const reler = () => lerDocumento(r.endpoint, sid, doctype, serie, docnum);
 
     const antes = await reler();
-    if (antes?.voided) return { jaAnulada: true };
+    if (!antes) {
+      throw new Error(`Não foi possível ler a fatura ${numero} na KeyInvoice. Tente de novo.`);
+    }
+    if (antes.voided) return { jaAnulada: true };
+    if (faturaSoPorNotaCredito(antes.data, hojeEmLisboa())) {
+      throw new FaturaSoPorNotaCreditoError(mensagemSoNotaCredito(numero, antes.data));
+    }
 
     let res: KIResponse;
     try {
@@ -600,7 +616,12 @@ export const keyInvoiceProvider: FaturacaoProvider = {
       if ((await reler())?.voided) return { jaAnulada: false };
       throw new EmissaoAmbiguaError(`Anular ${numero}: falha de transporte — ${(e as Error).message}`);
     }
-    if (ok(res)) return { jaAnulada: false };
+    if (ok(res)) {
+      // Rede de segurança (ex.: o dia mudou entre a leitura e o pedido): a KeyInvoice
+      // emitiu uma NC em vez de anular. Devolve-se o número para o WeGest o registar.
+      const nc = notaCreditoNaResposta(res.Data, { doctype, serie, docnum });
+      return nc ? { jaAnulada: false, notaCredito: nc } : { jaAnulada: false };
+    }
     const status = res.__httpStatus ?? 0;
     if ((await reler())?.voided) return { jaAnulada: status >= 200 && status < 300 };
     if (status < 200 || status >= 300) {

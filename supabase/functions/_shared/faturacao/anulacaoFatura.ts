@@ -2,10 +2,13 @@
 // faturação" do WeGest. TS puro, sem APIs de Deno: usado pela edge function
 // faturacao-emitir e testado pelo Vitest (src/lib/faturacaoAnulacaoFatura.test.ts).
 //
-// Na KeyInvoice o setDocumentVoid anula a fatura e não emite nota de crédito
-// (testado na DEMO a 23/12/2026). Aceita anular uma fatura que já tem nota de
-// crédito parcial, deixando a NC a apontar para uma fatura anulada: é o WeGest
-// que tem de recusar esse caso. Recusa a fatura liquidada por recibo.
+// Na KeyInvoice o setDocumentVoid só anula a fatura do próprio dia. A uma fatura de
+// um dia anterior responde com uma nota de crédito pelo valor total, emitida em vez
+// da anulação (testado na DEMO a 23/12/2026): por isso o WeGest só a pede para
+// faturas de hoje (dia de Lisboa) e as outras seguem por nota de crédito. Aceita
+// anular uma fatura que já tem nota de crédito parcial, deixando a NC a apontar para
+// uma fatura anulada: é o WeGest que tem de recusar esse caso. Recusa a fatura
+// liquidada por recibo.
 
 export interface FaturaDaCobranca {
   id: string;
@@ -88,4 +91,78 @@ export function mensagemRecusaAnulacao(numero: string, erro: string | null | und
     );
   }
   return `A KeyInvoice recusou anular a fatura ${numero}: ${texto}`;
+}
+
+/** Dia de hoje em Lisboa (AAAA-MM-DD): a KeyInvoice decide pelo dia português. */
+export function hojeEmLisboa(agora: Date = new Date()): string {
+  const partes = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Lisbon',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(agora);
+  const v = (t: string) => partes.find((p) => p.type === t)?.value ?? '';
+  return `${v('year')}-${v('month')}-${v('day')}`;
+}
+
+/** A fatura não é de hoje (ou não tem data legível): a KeyInvoice já não a anula e
+ *  pedir a anulação emitia uma nota de crédito. Corrige-se por nota de crédito. */
+export function faturaSoPorNotaCredito(
+  dataDocumento: string | null | undefined,
+  hoje: string
+): boolean {
+  const d = String(dataDocumento ?? '').slice(0, 10);
+  return !/^\d{4}-\d{2}-\d{2}$/.test(d) || d !== hoje;
+}
+
+function dataPt(d: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : d;
+}
+
+export function mensagemSoNotaCredito(
+  numero: string,
+  dataDocumento: string | null | undefined
+): string {
+  const d = String(dataDocumento ?? '').trim();
+  return (
+    `A KeyInvoice só anula faturas do próprio dia: a fatura ${numero}` +
+    `${d ? ` (de ${dataPt(d)})` : ''} corrige-se por nota de crédito.`
+  );
+}
+
+/** A fatura não é de hoje: nada foi pedido à KeyInvoice; segue por nota de crédito. */
+export class FaturaSoPorNotaCreditoError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FaturaSoPorNotaCreditoError';
+  }
+}
+
+/** O setDocumentVoid devolveu outro documento em vez de anular: o número da nota de
+ *  crédito que a KeyInvoice emitiu. Ao anular, a resposta é só { Voided, Message }. */
+export function notaCreditoNaResposta(
+  data: unknown,
+  fatura: { doctype: string; serie: string; docnum: string }
+): string | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const d = data as Record<string, unknown>;
+  const tipo = d.DocType != null ? String(d.DocType).trim() : '';
+  const num = d.DocNum != null ? String(d.DocNum).trim() : '';
+  if (!tipo || !num) return null;
+  const serie = d.DocSeries != null ? String(d.DocSeries).trim() : '';
+  const mesmo =
+    tipo === String(fatura.doctype) &&
+    num === String(fatura.docnum) &&
+    (!serie || serie === String(fatura.serie));
+  if (mesmo) return null;
+  const completo = d.FullDocNumber != null ? String(d.FullDocNumber).trim() : '';
+  return completo || `${tipo} ${serie ? `${serie}/` : ''}${num}`;
+}
+
+export function mensagemNotaCreditoEmVezDeAnular(numero: string, nc: string): string {
+  return (
+    `A KeyInvoice não anulou a fatura ${numero}: emitiu em vez disso a nota de crédito ${nc} ` +
+    'pelo valor total. Não emita outra nota de crédito para esta fatura.'
+  );
 }
