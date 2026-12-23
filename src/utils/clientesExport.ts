@@ -48,7 +48,7 @@ async function fetchViaturasAtuais(clienteIds: string[]): Promise<Map<string, Vi
 
   const { data } = await supabase
     .from('contratos_renting')
-    .select('cliente_id, matricula, data_inicio, viaturas(marca, modelo)')
+    .select('cliente_id, matricula, data_inicio, viaturas(matricula, marca, modelo)')
     .in('cliente_id', clienteIds)
     .in('estado_operacional', ESTADOS_CONTRATO_ATIVO)
     .is('substituido_em', null)
@@ -58,9 +58,13 @@ async function fetchViaturasAtuais(clienteIds: string[]): Promise<Map<string, Vi
   for (const row of data ?? []) {
     // Já ordenado por data_inicio desc — a 1ª ocorrência por cliente é a mais recente.
     if (mapa.has(row.cliente_id)) continue;
-    const v = row.viaturas as unknown as { marca: string | null; modelo: string | null } | null;
+    const v = row.viaturas as unknown as {
+      matricula: string | null;
+      marca: string | null;
+      modelo: string | null;
+    } | null;
     mapa.set(row.cliente_id, {
-      matricula: row.matricula,
+      matricula: v?.matricula || row.matricula,
       marca: v?.marca ?? null,
       modelo: v?.modelo ?? null,
     });

@@ -53,7 +53,7 @@ interface ContratoRentingResumo {
   estado_operacional: 'agendado' | 'em_curso' | 'fechado' | 'cancelado' | 'devolvido';
   estado_financeiro: ContratoEstadoFinanceiro;
   regime: 'rent_a_car' | 'tvde' | 'slot';
-  viaturas: { marca: string; modelo: string } | null;
+  viaturas: { matricula?: string | null; marca: string; modelo: string } | null;
 }
 
 interface MotoristaTabContratosProps {
@@ -141,7 +141,7 @@ export function MotoristaTabContratos({ motorista }: MotoristaTabContratosProps)
       const { data, error } = await supabase
         .from('contratos_renting')
         .select(
-          'id, codigo, matricula, data_inicio, data_fim, estado_operacional, estado_financeiro, regime, viaturas:viatura_id(marca, modelo)'
+          'id, codigo, matricula, data_inicio, data_fim, estado_operacional, estado_financeiro, regime, viaturas:viatura_id(matricula, marca, modelo)'
         )
         .in('id', ids)
         .is('deleted_at', null)
@@ -150,7 +150,11 @@ export function MotoristaTabContratos({ motorista }: MotoristaTabContratosProps)
         .is('substituido_em', null)
         .order('data_inicio', { ascending: false });
       if (error) throw error;
-      setContratosRenting((data || []) as unknown as ContratoRentingResumo[]);
+      const linhas = ((data || []) as unknown as ContratoRentingResumo[]).map((c) => ({
+        ...c,
+        matricula: c.viaturas?.matricula || c.matricula,
+      }));
+      setContratosRenting(linhas);
     } catch (error) {
       console.error('Erro ao carregar contratos de renting:', error);
       toast.error('Erro ao carregar contratos de renting');
