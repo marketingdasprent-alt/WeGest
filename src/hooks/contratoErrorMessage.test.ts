@@ -101,6 +101,17 @@ describe('contratoErrorMessage', () => {
     expect(description).toMatch(/já deu origem a um contrato/);
   });
 
+  it('mapeia o fim do contrato antes do início', () => {
+    const { title, description } = contratoErrorMessage(
+      postgrestError({
+        code: '23514',
+        message: 'new row violates check constraint "chk_contratos_periodo_valido"',
+      })
+    );
+    expect(title).toBe('Datas impossíveis');
+    expect(description).toMatch(/não pode entrar antes de sair/);
+  });
+
   it('devolve a mensagem real do Postgres em qualquer outro erro (não mais "Erro inesperado")', () => {
     const { title, description } = contratoErrorMessage(
       postgrestError({ code: '23514', message: 'new row violates check constraint "chk_x"' })

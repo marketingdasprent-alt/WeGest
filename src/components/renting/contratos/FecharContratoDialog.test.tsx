@@ -7,7 +7,9 @@ import React from 'react';
 
 // Estado mutável partilhado com a factory do mock (hoisted) — permite a um
 // teste individual simular uma viatura slot sem afectar os outros.
-const { chainableState } = vi.hoisted(() => ({ chainableState: { viaturaIsSlot: false } }));
+const { chainableState } = vi.hoisted(() => ({
+  chainableState: { viaturaIsSlot: false, contrato: null as Record<string, unknown> | null },
+}));
 
 // Supabase mock: chainable + Promise real. Cada método retorna a própria
 // Promise (para encadear .select().eq().in()...) e a Promise resolve com
@@ -50,11 +52,12 @@ vi.mock('@/integrations/supabase/client', () => {
 
   return {
     supabase: {
-      from: vi.fn((table: string) =>
-        table === 'viaturas' && chainableState.viaturaIsSlot
-          ? createChainable({ data: { is_slot: true }, error: null, count: 0 })
-          : createChainable({ data: null, error: null, count: 0 })
-      ),
+      from: vi.fn((table: string) => {
+        if (table === 'viaturas' && chainableState.viaturaIsSlot)
+          return createChainable({ data: { is_slot: true }, error: null, count: 0 });
+        const data = table === 'contratos_renting' ? chainableState.contrato : null;
+        return createChainable({ data, error: null, count: 0 });
+      }),
       rpc: vi.fn(() => createChainable({ data: null, error: null, count: 0 })),
       auth: { getSession: vi.fn() },
     },
@@ -158,6 +161,7 @@ const baseProps = {
 describe('FecharContratoDialog', () => {
   beforeEach(() => {
     chainableState.viaturaIsSlot = false;
+    chainableState.contrato = null;
   });
 
   it('rent-a-car: pré-preenche "Recolhida", data e estação — fecho funciona sem editar defaults', async () => {
@@ -319,5 +323,30 @@ describe('FecharContratoDialog', () => {
     expect(callArgs.estacaoId).toBe('est-1');
     expect(callArgs.tipoEvento).toBeTruthy();
     expect(callArgs.recolha).toBeUndefined();
+  });
+
+  it('entrada antes da saída: mostra o erro junto à data e não fecha', async () => {
+    chainableState.viaturaIsSlot = true;
+    chainableState.contrato = { regime: 'rent_a_car', data_inicio: '2026-12-10T10:00:00Z' };
+    renderWithProviders(
+      <FecharContratoDialog {...baseProps} motoristaId="mot-1" estacaoOrigemId="est-1" />
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('radio', { name: /recolhida/i })).toBeNull();
+    });
+
+    fireEvent.change(screen.getByLabelText(/^Data/i), { target: { value: '2026-12-01T10:00' } });
+    // Repete até a data de início do contrato ter chegado da base.
+    await waitFor(() => {
+      mockMutateAsync.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: /fechar contrato/i }));
+      expect(screen.getByText(/A viatura não pode entrar antes de sair/)).toBeTruthy();
+    });
+    await waitFor(() => expect(mockMutateAsync).not.toHaveBeenCalled());
+
+    // Corrigida a data, o fecho segue.
+    fireEvent.change(screen.getByLabelText(/^Data/i), { target: { value: '2026-12-11T10:00' } });
+    fireEvent.click(screen.getByRole('button', { name: /fechar contrato/i }));
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
   });
 });

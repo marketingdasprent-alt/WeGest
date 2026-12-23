@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { semCodigo } from '@/types/codigoPorOrg';
 import { motivoTvdeSemPreco } from '@/utils/precoContratoTvde';
+import { erroDataEntrada } from '@/utils/dataEntradaContrato';
 import { ehRegimeTvde } from '@shared/precoAluguer';
 import type { TablesUpdate } from '@/integrations/supabase/types';
 import type {
@@ -270,6 +271,12 @@ export function contratoErrorMessage(error: unknown): { title: string; descripti
         'Esta reserva já deu origem a um contrato. Abre o contrato existente em vez de criar outro.',
     };
   }
+  if (code === '23514' && message.includes('chk_contratos_periodo_valido')) {
+    return {
+      title: 'Datas impossíveis',
+      description: 'A viatura não pode entrar antes de sair. Corrige as datas do contrato.',
+    };
+  }
   return { title: 'Erro', description: message };
 }
 
@@ -506,10 +513,13 @@ export function useFecharContrato() {
 
       const { data: atual, error: errAtual } = await supabase
         .from('contratos_renting')
-        .select('regime, data_fim')
+        .select('regime, data_inicio, data_fim')
         .eq('id', contratoId)
         .single();
       if (errAtual) throw errAtual;
+      // Antes da primeira escrita: a meio deixava km e danos gravados sem fecho.
+      const erroData = erroDataEntrada(atual, dataEvento);
+      if (erroData) throw new Error(erroData);
       const dataFim = dataFimNoFecho(atual, dataEvento);
 
       const {
