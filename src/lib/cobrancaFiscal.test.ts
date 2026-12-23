@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { temDocumentoFiscalCertificado } from './cobrancaFiscal';
+import { faturaAnuladaNoFornecedor, temDocumentoFiscalCertificado } from './cobrancaFiscal';
 
 describe('temDocumentoFiscalCertificado', () => {
   it('cobrança com referência do documento externo tem documento', () => {
@@ -36,6 +36,39 @@ describe('temDocumentoFiscalCertificado', () => {
     ).toBe(false);
     expect(
       temDocumentoFiscalCertificado(c, [{ cobranca_id: 'c1', status: 'emitida', tipo: 'NC' }])
+    ).toBe(false);
+  });
+});
+
+describe('faturaAnuladaNoFornecedor', () => {
+  const c = { id: 'c1', documento_externo_ref: '4 67/10' };
+
+  it('fatura anulada na KeyInvoice já não está por creditar', () => {
+    expect(
+      faturaAnuladaNoFornecedor(c, [{ cobranca_id: 'c1', status: 'anulada', tipo: 'FT' }])
+    ).toBe(true);
+    expect(
+      faturaAnuladaNoFornecedor(c, [
+        { cobranca_id: null, status: 'anulada', tipo: 'FR', numero: '4 67/10' },
+      ])
+    ).toBe(true);
+  });
+
+  it('fatura ainda emitida, só a NC anulada, ou outra cobrança: continua por creditar', () => {
+    expect(
+      faturaAnuladaNoFornecedor(c, [{ cobranca_id: 'c1', status: 'emitida', tipo: 'FT' }])
+    ).toBe(false);
+    expect(
+      faturaAnuladaNoFornecedor(c, [
+        { cobranca_id: 'c1', status: 'anulada', tipo: 'FT' },
+        { cobranca_id: 'c1', status: 'emitida', tipo: 'FT' },
+      ])
+    ).toBe(false);
+    expect(
+      faturaAnuladaNoFornecedor(c, [{ cobranca_id: 'c1', status: 'anulada', tipo: 'NC' }])
+    ).toBe(false);
+    expect(
+      faturaAnuladaNoFornecedor(c, [{ cobranca_id: 'c2', status: 'anulada', tipo: 'FT' }])
     ).toBe(false);
   });
 });

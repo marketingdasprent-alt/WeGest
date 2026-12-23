@@ -73,6 +73,15 @@ export interface VoidDocumentInput {
   motivo: string;
 }
 
+/** Identifica uma fatura (FT/FR) já emitida, para a anular no provider. O motivo
+ *  fica registado lá. */
+export interface VoidInvoiceInput {
+  doctype: string;
+  docnum: string;
+  docseries?: string;
+  motivo: string;
+}
+
 /** Documento que o provider emitiu para anular a NC (na KeyInvoice, uma Nota de Débito). */
 export interface DocumentoDeAnulacao {
   doctype: string;
@@ -145,6 +154,10 @@ export interface FaturacaoProvider {
    *  Lança Error se o provider recusar (nada foi criado) e EmissaoAmbiguaError se
    *  não der para confirmar se o documento de anulação foi criado. */
   voidDocument?(input: VoidDocumentInput, cfg: ProviderConfig): Promise<DocumentoDeAnulacao>;
+  /** Anula uma fatura (FT/FR) já emitida. Opcional: sem ele a fatura tem de ser anulada
+   *  à mão no provider. jaAnulada = já estava anulada antes deste pedido. Lança Error se o
+   *  provider recusar (nada mudou) e EmissaoAmbiguaError se não der para confirmar. */
+  voidInvoice?(input: VoidInvoiceInput, cfg: ProviderConfig): Promise<{ jaAnulada: boolean }>;
   /** Confirma se o provider tem o doctype do tipo indicado configurado (config da org OU fallback do deployment). Usado no pré-voo, antes de se aceitar criar um acordo de parcelamento. */
   hasDoctype(tipo: EmitInput['tipo'], cfg: ProviderConfig): boolean;
   /** Lê um documento já emitido no provider. Opcional: sem ele não há teto de NC pelo total do provider. Lança se não conseguir ler. */

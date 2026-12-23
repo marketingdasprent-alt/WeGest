@@ -45,8 +45,11 @@
 //   'pdf'    — devolve o PDF (base64). Body: { invoice_id, provider_doctype?, provider_docnum?, serie?, signed? }
 //   'void_document' — anula uma Nota de Crédito já emitida (na KeyInvoice com uma Nota de
 //              Débito do mesmo valor, ligada a ela). Body: { invoice_id, motivo }
-//              PDF, 'void_receipt' e 'void_document' usam a integração gravada na fatura
-//              (invoices.integracao_id) — ver getConfigDoDocumento.
+//   'void_invoice' — anula uma fatura (FT/FR) já emitida, sem emitir NC (na KeyInvoice,
+//              setDocumentVoid). Recusa se a fatura já tiver nota de crédito: aí a correção
+//              segue por NC. Body: { invoice_id? | cobranca_id, motivo }
+//              PDF, 'void_receipt', 'void_document' e 'void_invoice' usam a integração gravada
+//              na fatura (invoices.integracao_id) — ver getConfigDoDocumento.
 // ============================================================
 import { serve } from 'https://deno.land/std@0.190.0/http/server.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.105.4';
@@ -61,6 +64,11 @@ import {
   podeIniciarAnulacao,
   totalNotaDebitoBate,
 } from '../_shared/faturacao/notaDebito.ts';
+import {
+  escolherFaturaDaCobranca,
+  mensagemFaturaComNotaCredito,
+  notasCreditoDaFatura,
+} from '../_shared/faturacao/anulacaoFatura.ts';
 import {
   configDaLinha,
   eVariasLinhas,
@@ -134,6 +142,7 @@ interface Body {
     | 'preflight'
     | 'void_receipt'
     | 'void_document'
+    | 'void_invoice'
     | 'opcoes'
     | 'consultar_documento';
   // emit
@@ -161,7 +170,7 @@ interface Body {
   // pdf
   /** A fatura local do documento; sem ele (clientes antigos) procura-se pelo número. */
   invoice_id?: string;
-  /** Só para 'void_document': motivo da anulação (fica registado no provider). */
+  /** Só para 'void_document' e 'void_invoice': motivo da anulação (fica registado no provider). */
   motivo?: string;
   provider_doctype?: string;
   provider_docnum?: string;
@@ -1062,6 +1071,182 @@ serve(async (req) => {
         error: ambiguo
           ? 'A KeyInvoice não confirmou se a Nota de Débito ficou criada. Tente de novo daqui a ' +
             '2 minutos: o WeGest verifica primeiro e não cria uma segunda.'
+          : (e as Error).message,
+      });
+    }
+  }
+
+  // ── void_invoice (anula uma fatura FT/FR já emitida no provider, sem NC) ──
+  // O "Anular faturação" só anulava dentro do WeGest e a fatura continuava válida na
+  // KeyInvoice e na AT (23/12/2026). Primeiro anula-se lá; se recusar, nada muda no
+  // WeGest. O documento vem sempre da tabela invoices, filtrada pela org do chamador.
+  if (payload.action === 'void_invoice') {
+    try {
+      const motivo = (payload.motivo ?? '').trim();
+      if (!payload.invoice_id && !payload.cobranca_id) {
+        return json({ success: false, error: 'void_invoice: invoice_id ou cobranca_id obrigatório' });
+      }
+      if (motivo.length < 3) {
+        return json({ success: false, error: 'Indique o motivo da anulação.' });
+      }
+      const orgId = await resolverOrgId(req, payload.org_id);
+      if (!orgId) return json({ success: false, error: 'Organização não identificada.' });
+
+      const colunas = 'id, tipo, status, numero, cobranca_id, observacoes, raw_response';
+      let inv: {
+        id: string;
+        tipo: string;
+        status: string;
+        numero: string | null;
+        cobranca_id: string | null;
+        observacoes: string | null;
+        raw_response: unknown;
+      } | null = null;
+      if (payload.invoice_id) {
+        const { data, error } = await serviceClient()
+          .from('invoices')
+          .select(colunas)
+          .eq('id', payload.invoice_id)
+          .eq('org_id', orgId)
+          .maybeSingle();
+        if (error) throw new Error(`Falha a ler a fatura: ${error.message}`);
+        if (data && data.tipo !== 'FT' && data.tipo !== 'FR') {
+          return json({ success: false, error: 'Só é possível anular faturas por aqui.' });
+        }
+        inv = data;
+      } else {
+        const { data: cob, error: cobErr } = await serviceClient()
+          .from('contrato_cobrancas')
+          .select('id, documento_externo_ref')
+          .eq('id', payload.cobranca_id!)
+          .eq('org_id', orgId)
+          .maybeSingle();
+        if (cobErr) throw new Error(`Falha a ler a cobrança: ${cobErr.message}`);
+        if (!cob) return json({ success: false, error: 'Cobrança não encontrada nesta organização.' });
+        const { data: faturas, error: ftErr } = await serviceClient()
+          .from('invoices')
+          .select(colunas)
+          .eq('org_id', orgId)
+          .eq('cobranca_id', cob.id)
+          .in('tipo', ['FT', 'FR']);
+        if (ftErr) throw new Error(`Falha a ler as faturas: ${ftErr.message}`);
+        const escolha = escolherFaturaDaCobranca(faturas ?? [], cob.documento_externo_ref);
+        if (escolha.tipo === 'varias') {
+          return json({
+            success: false,
+            error:
+              `Esta cobrança tem mais de uma fatura emitida (${escolha.numeros.join(', ')}). ` +
+              'Anule-as na KeyInvoice.',
+          });
+        }
+        inv = escolha.tipo === 'nenhuma' ? null : escolha.fatura;
+      }
+      if (!inv) {
+        return json({ success: false, sem_fatura: true, error: 'Fatura não encontrada no WeGest.' });
+      }
+      const numero = inv.numero ?? 'sem número';
+      if (inv.status === 'anulada') return json({ success: true, ja_anulada: true, numero });
+      if (inv.status !== 'emitida') {
+        return json({
+          success: false,
+          error: `A fatura ${numero} não está emitida no programa de faturação.`,
+        });
+      }
+
+      // A KeyInvoice anula uma fatura com NC parcial e deixa a NC órfã: recusa-se aqui.
+      const porCobranca = inv.cobranca_id
+        ? `,and(documento_referencia_id.is.null,cobranca_id.eq.${inv.cobranca_id})`
+        : '';
+      const { data: ncs, error: ncErr } = await serviceClient()
+        .from('invoices')
+        .select('numero, status, documento_referencia_id, cobranca_id')
+        .eq('org_id', orgId)
+        .eq('tipo', 'NC')
+        .in('status', ['emitida', 'anulada'])
+        .or(`documento_referencia_id.eq.${inv.id}${porCobranca}`);
+      if (ncErr) throw new Error(`Falha a ler as notas de crédito: ${ncErr.message}`);
+      const ligadas = notasCreditoDaFatura(inv, ncs ?? []);
+      if (ligadas.length > 0) {
+        return json({
+          success: false,
+          com_notas_credito: true,
+          numero,
+          error: mensagemFaturaComNotaCredito(numero, ligadas),
+        });
+      }
+
+      const { provider, cfg, documento } = await getConfigDoDocumento(
+        req,
+        { ...payload, invoice_id: inv.id },
+        {}
+      );
+      if (!documento.provider_doctype || !documento.provider_docnum) {
+        return json({
+          success: false,
+          error: `A fatura ${numero} não tem número no programa de faturação.`,
+        });
+      }
+      const adapter = pickAdapter(provider);
+      if (!adapter.voidInvoice) {
+        return json({
+          success: false,
+          error: 'Este programa de faturação não permite anular por aqui. Anule o documento lá.',
+        });
+      }
+      const { jaAnulada } = await adapter.voidInvoice(
+        {
+          doctype: documento.provider_doctype,
+          docnum: documento.provider_docnum,
+          docseries: documento.serie ?? undefined,
+          motivo,
+        },
+        cfg
+      );
+
+      const rawAnterior =
+        inv.raw_response && typeof inv.raw_response === 'object' && !Array.isArray(inv.raw_response)
+          ? (inv.raw_response as Record<string, unknown>)
+          : { original: inv.raw_response ?? null };
+      const nota = `Anulada no programa de faturação: ${motivo}`;
+      const { error: updErr } = await serviceClient()
+        .from('invoices')
+        .update({
+          status: 'anulada',
+          raw_response: {
+            ...rawAnterior,
+            anulacao: { motivo, em: new Date().toISOString(), ja_estava_anulada: jaAnulada },
+          },
+          observacoes: inv.observacoes ? `${inv.observacoes} | ${nota}` : nota,
+        })
+        .eq('id', inv.id)
+        .eq('org_id', orgId)
+        .eq('status', 'emitida');
+      if (updErr) {
+        console.error('[faturacao-emitir] fatura anulada mas invoices não atualizada:', updErr.message, {
+          invoice_id: inv.id,
+        });
+        return json({
+          success: false,
+          anulada_no_provider: true,
+          numero,
+          error:
+            `A fatura ${numero} foi anulada na KeyInvoice, mas o WeGest não conseguiu registar. ` +
+            'Tente de novo: não volta a anular.',
+        });
+      }
+      return json({ success: true, numero, ja_anulada: jaAnulada });
+    } catch (e) {
+      const ambiguo = e instanceof EmissaoAmbiguaError;
+      console.error('[faturacao-emitir] void_invoice falhou:', (e as Error).message, {
+        invoice_id: payload.invoice_id ?? null,
+        cobranca_id: payload.cobranca_id ?? null,
+        ambiguo,
+      });
+      return json({
+        success: false,
+        error: ambiguo
+          ? 'A KeyInvoice não confirmou se a fatura ficou anulada. Tente de novo: o WeGest ' +
+            'verifica primeiro e não anula duas vezes.'
           : (e as Error).message,
       });
     }
