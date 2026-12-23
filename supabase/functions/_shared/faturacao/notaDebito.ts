@@ -2,9 +2,8 @@
 // TS puro, sem APIs de Deno: usado pela edge function faturacao-emitir e
 // testado pelo Vitest (src/lib/faturacaoNotaDebito.test.ts).
 //
-// A API da KeyInvoice não anula notas de crédito: o setDocumentVoid só aceita
-// faturas (e nesse caso é ela que emite a NC) e recusa a NC com "Tipo de
-// documento inválido". Não há outro método para isso (testado na conta DEMO a
+// A API da KeyInvoice não anula notas de crédito: o setDocumentVoid anula faturas
+// (sem emitir NC nenhuma) e recusa a NC com "Tipo de documento inválido". Não há outro método para isso (testado na conta DEMO a
 // 22/12/2026). O que a lei prevê para desfazer uma NC é um documento de débito
 // do mesmo valor, ligado a ela: é isso que se monta aqui, a partir da própria NC
 // lida na KeyInvoice, para o total sair igual ao cêntimo.

@@ -334,14 +334,62 @@ export async function anularNotaCreditoNoProvider(
   };
 }
 
+export interface AnulacaoFaturaNoProvider {
+  ok: boolean;
+  error?: string;
+  /** Número da fatura no programa de faturação (ex.: "4 67/10"). */
+  numero?: string;
+  /** Já estava anulada lá antes deste pedido. */
+  jaAnulada?: boolean;
+  /** A fatura tem nota de crédito: só pode ser corrigida por nota de crédito. */
+  comNotasCredito?: boolean;
+  /** O WeGest não tem a fatura desta cobrança: nada para anular lá. */
+  semFatura?: boolean;
+}
+
+/**
+ * Anula no programa de faturação a fatura (FT/FR) de uma cobrança, sem emitir NC
+ * (na KeyInvoice, setDocumentVoid). Não lança: o erro vem em `error`.
+ */
+export async function anularFaturaNoProvider(
+  cobrancaId: string,
+  motivo: string
+): Promise<AnulacaoFaturaNoProvider> {
+  try {
+    const { data, error } = await supabase.functions.invoke<{
+      success: boolean;
+      error?: string;
+      numero?: string;
+      ja_anulada?: boolean;
+      com_notas_credito?: boolean;
+      sem_fatura?: boolean;
+    }>(FN, { body: { action: 'void_invoice', cobranca_id: cobrancaId, motivo } });
+    if (error)
+      return { ok: false, error: error.message || 'Falha a contactar o serviço de faturação.' };
+    if (!data?.success) {
+      return {
+        ok: false,
+        error: data?.error || 'O programa de faturação recusou.',
+        numero: data?.numero || undefined,
+        comNotasCredito: data?.com_notas_credito === true,
+        semFatura: data?.sem_fatura === true,
+      };
+    }
+    return { ok: true, numero: data.numero || undefined, jaAnulada: data.ja_anulada === true };
+  } catch (e) {
+    return { ok: false, error: (e as Error)?.message || 'Falha a contactar o serviço de faturação.' };
+  }
+}
+
 /**
  * Anula a faturação de um conjunto de cobranças (estorna tudo → saldo a zero):
  * anula os recibos e notas de crédito ativos ligados e as próprias cobranças, e
  * fecha (cancela) qualquer acordo de pagamento/parcelamento ativo dessas
  * cobranças. Os triggers de conta-corrente lançam os estornos (recibo/NC →
- * débito; cobrança → crédito), que se cancelam entre si. NÃO emite Nota de
- * Crédito nem cancela o documento fiscal no provider — isso, se necessário, é
- * uma ação separada/manual. Lança em erro.
+ * débito; cobrança → crédito), que se cancelam entre si. Só mexe no WeGest: a
+ * fatura no programa de faturação é anulada antes (anularFaturaNoProvider) ou
+ * creditada depois (nota de crédito), conforme o motivo escolhido no ecrã
+ * (src/lib/anulacaoFaturacao.ts). Lança em erro.
  */
 export async function anularCobrancasFaturacao(cobrancaIds: string[]): Promise<void> {
   for (const id of cobrancaIds) {

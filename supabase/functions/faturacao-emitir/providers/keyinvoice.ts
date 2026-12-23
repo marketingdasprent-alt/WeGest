@@ -13,6 +13,7 @@ import type {
   ProviderConfig,
   DocumentoDeAnulacao,
   VoidDocumentInput,
+  VoidInvoiceInput,
   VoidReceiptInput,
 } from '../types.ts';
 import { EmissaoAmbiguaError } from '../types.ts';
@@ -26,6 +27,10 @@ import {
   type DocumentoKI,
   type ResumoDocumentoKI,
 } from '../../_shared/faturacao/notaDebito.ts';
+import {
+  eRespostaJaAnulada,
+  mensagemRecusaAnulacao,
+} from '../../_shared/faturacao/anulacaoFatura.ts';
 import {
   mensagemArtigoRecusado,
   mensagemSemArtigo,
@@ -449,9 +454,9 @@ export const keyInvoiceProvider: FaturacaoProvider = {
   },
 
   async voidDocument(input: VoidDocumentInput, cfg): Promise<DocumentoDeAnulacao> {
-    // A API da KeyInvoice não anula notas de crédito: o setDocumentVoid só aceita
-    // faturas e recusa a NC com "Tipo de documento inválido" (testado na DEMO a
-    // 22/12/2026). Desfaz-se a NC como a lei prevê: uma Nota de Débito do mesmo
+    // A API da KeyInvoice não anula notas de crédito: o setDocumentVoid anula faturas
+    // (sem emitir NC) e recusa a NC com "Tipo de documento inválido" (testado na DEMO
+    // a 22 e 23/12/2026). Desfaz-se a NC como a lei prevê: uma Nota de Débito do mesmo
     // valor, ligada a ela, montada a partir da própria NC lida na KeyInvoice.
     const r = resolve(cfg);
     if (String(input.doctype) !== String(r.doctypes.NC)) {
@@ -555,6 +560,54 @@ export const keyInvoiceProvider: FaturacaoProvider = {
       totalOriginal: totalNc,
       jaExistia: false,
     };
+  },
+
+  async voidInvoice(input: VoidInvoiceInput, cfg): Promise<{ jaAnulada: boolean }> {
+    // setDocumentVoid anula a fatura e não emite nota de crédito. Repetir é seguro: lê-se
+    // primeiro e uma fatura já anulada não volta a ser pedida.
+    const r = resolve(cfg);
+    const doctype = String(input.doctype);
+    if (doctype !== String(r.doctypes.FT) && doctype !== String(r.doctypes.FR)) {
+      throw new Error('Só é possível anular faturas por aqui.');
+    }
+    const serie = String(input.docseries ?? '').trim();
+    // Sem série a KeyInvoice podia anular a fatura com o mesmo número de outra série.
+    if (!serie) {
+      throw new Error('A fatura não tem a série gravada no WeGest; anule-a na KeyInvoice.');
+    }
+    const docnum = String(input.docnum);
+    const numero = numeroDocumentoKI(doctype, serie, docnum);
+    const sid = await authenticate(r.apiKey, r.endpoint);
+    const reler = () => lerDocumento(r.endpoint, sid, doctype, serie, docnum);
+
+    const antes = await reler();
+    if (antes?.voided) return { jaAnulada: true };
+
+    let res: KIResponse;
+    try {
+      res = await call(
+        r.endpoint,
+        'setDocumentVoid',
+        {
+          DocType: doctype,
+          DocSeries: serie,
+          DocNum: docnum,
+          CreditReason: String(input.motivo ?? '').slice(0, 200),
+        },
+        { sid }
+      );
+    } catch (e) {
+      if ((await reler())?.voided) return { jaAnulada: false };
+      throw new EmissaoAmbiguaError(`Anular ${numero}: falha de transporte — ${(e as Error).message}`);
+    }
+    if (ok(res)) return { jaAnulada: false };
+    const status = res.__httpStatus ?? 0;
+    if ((await reler())?.voided) return { jaAnulada: status >= 200 && status < 300 };
+    if (status < 200 || status >= 300) {
+      throw new EmissaoAmbiguaError(`Anular ${numero}: HTTP ${status} — impossível confirmar.`);
+    }
+    if (eRespostaJaAnulada(res.ErrorMessage)) return { jaAnulada: true };
+    throw new Error(mensagemRecusaAnulacao(numero, res.ErrorMessage));
   },
 
   async pdf(input: PdfInput, cfg): Promise<string> {

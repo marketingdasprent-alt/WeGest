@@ -27,3 +27,21 @@ export function temDocumentoFiscalCertificado(
       (inv.tipo === 'FT' || inv.tipo === 'FR')
   );
 }
+
+/** A fatura da cobrança já foi anulada no programa de faturação (e nenhuma outra
+ *  ficou emitida): não há nada a creditar. */
+export function faturaAnuladaNoFornecedor(
+  cobranca: CobrancaComDocumento,
+  invoices: readonly (FaturaEmitida & { numero?: string | null })[]
+): boolean {
+  const faturas = invoices.filter(
+    (inv) =>
+      (inv.tipo === 'FT' || inv.tipo === 'FR') &&
+      (inv.cobranca_id === cobranca.id ||
+        (!!cobranca.documento_externo_ref && inv.numero === cobranca.documento_externo_ref))
+  );
+  return (
+    faturas.some((inv) => inv.status === 'anulada') &&
+    !faturas.some((inv) => inv.status === 'emitida')
+  );
+}

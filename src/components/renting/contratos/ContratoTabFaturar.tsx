@@ -49,7 +49,7 @@ import { useContratoExtras, calcExtraTotal } from '@/hooks/useContratoExtras';
 import { useContratoTaxas, calcTaxaValor } from '@/hooks/useContratoTaxas';
 import { useContratoCondutores } from '@/hooks/useContratoCondutores';
 import { useClientesEmpresas } from '@/hooks/useClientesEmpresas';
-import { temDocumentoFiscalCertificado } from '@/lib/cobrancaFiscal';
+import { faturaAnuladaNoFornecedor, temDocumentoFiscalCertificado } from '@/lib/cobrancaFiscal';
 import { useInvoicesByContrato, useEmitirEEscreverFatura } from '@/hooks/useFaturacao';
 import { usePedirFornecedor } from '@/hooks/useOpcoesFaturacao';
 import {
@@ -57,7 +57,18 @@ import {
   baixarPdfEmSegundoPlano,
   carregarClienteParaFatura,
   anularCobrancasFaturacao,
+  anularFaturaNoProvider,
 } from '@/lib/faturacao';
+import {
+  anularCobrancas,
+  faturaDeMesAnterior,
+  textoMotivoAnulacao,
+  type MotivoAnulacao,
+} from '@/lib/anulacaoFaturacao';
+import {
+  AnularFaturaFornecedorDialog,
+  MotivoAnulacaoFatura,
+} from '@/components/faturacao/AnulacaoFatura';
 import { observacoesIniciais } from '@/lib/observacoesFatura';
 import { DURACAO_AVISO_FALHA_MS, mensagemFalhaEmissao } from '@/lib/faturacaoFalha';
 import { DocumentoPreviewDialog } from '@/components/faturacao/acordo/DocumentoPreviewDialog';
@@ -146,9 +157,19 @@ export function ContratoTabFaturar({ contrato }: Props) {
   // cobranças com documento fiscal certificado (emite_fatura_fiscal); uma
   // cobrança interna não tem nada a creditar no software de faturação.
   const [ncAutoAlvo, setNcAutoAlvo] = useState<NotaCreditoCobranca | null>(null);
-  // Pop-up de confirmação (não uma notificação — fácil de perder) mostrado
-  // logo a seguir a anular, quando há fatura(s) certificada(s) na seleção.
-  const [ncPromptAlvos, setNcPromptAlvos] = useState<CobrancaRow[] | null>(null);
+  // Motivo da anulação (regra da AT): anula a fatura no programa de faturação ou
+  // corrige-a por nota de crédito. Os erros ficam escritos na janela.
+  const [motivoAnulacao, setMotivoAnulacao] = useState<MotivoAnulacao | null>(null);
+  const [detalheAnulacao, setDetalheAnulacao] = useState('');
+  const [errosAnulacao, setErrosAnulacao] = useState<string[]>([]);
+  // Notas de crédito a emitir a seguir à anulação, uma de cada vez, com o motivo.
+  const [ncFila, setNcFila] = useState<CobrancaRow[]>([]);
+  const [ncMotivo, setNcMotivo] = useState<string | null>(null);
+  const [anularFaturaAlvo, setAnularFaturaAlvo] = useState<{
+    cobrancaId: string;
+    ref: string | null;
+    mesAnterior: boolean;
+  } | null>(null);
   const [enviarInvoice, setEnviarInvoice] = useState<InvoiceMetadata | null>(null);
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -381,6 +402,7 @@ export function ContratoTabFaturar({ contrato }: Props) {
           c.estado === 'anulada' &&
           c.emite_fatura_fiscal &&
           temDocumentoFiscalCertificado(c, invoices) &&
+          !faturaAnuladaNoFornecedor(c, invoices) &&
           round2((c.valor_total ?? 0) - (ncPorCobranca[c.id] ?? 0)) > 0.005
       ),
     [cobrancas, ncPorCobranca, invoices]
@@ -399,63 +421,109 @@ export function ContratoTabFaturar({ contrato }: Props) {
     };
   }
 
+  const ehFiscal = (c: CobrancaRow) =>
+    c.emite_fatura_fiscal && temDocumentoFiscalCertificado(c, invoices);
+  const dataDaFatura = (c: CobrancaRow) =>
+    invoices.find((i) => i.cobranca_id === c.id && (i.tipo === 'FT' || i.tipo === 'FR'))
+      ?.data_emissao ?? c.emitida_em;
+  const selecionadasParaAnular = (cobrancas ?? []).filter(
+    (c) => (c.estado === 'emitida' || c.estado === 'paga') && cobrancasSelecionadas.has(c.id)
+  );
+  const anulacaoPedeMotivo = selecionadasParaAnular.some(ehFiscal);
+  const anulacaoMesAnterior = selecionadasParaAnular.some(
+    (c) => ehFiscal(c) && faturaDeMesAnterior(dataDaFatura(c))
+  );
+
+  function abrirNotasCredito(fila: CobrancaRow[], motivo: string | null) {
+    const [primeira, ...resto] = fila;
+    setNcMotivo(motivo);
+    setNcFila(resto);
+    setNcAutoAlvo(primeira ? cobrancaParaNC(primeira) : null);
+  }
+
+  function fecharAnulacao() {
+    setAnularOpen(false);
+    if (ncFila.length > 0 && !ncAutoAlvo) abrirNotasCredito(ncFila, ncMotivo);
+  }
+
   async function anularFaturacao() {
+    const ativas = (cobrancas ?? []).filter((c) => c.estado === 'emitida' || c.estado === 'paga');
+    const alvos = ativas.filter((c) => cobrancasSelecionadas.has(c.id));
+    if (!alvos.length) {
+      toast.error('Seleciona pelo menos uma fatura para anular.');
+      return;
+    }
+    if (alvos.some(ehFiscal) && !motivoAnulacao) {
+      setErrosAnulacao(['Escolha o motivo da anulação.']);
+      return;
+    }
     setAnularBusy(true);
+    setErrosAnulacao([]);
     try {
-      const ativasIds = (cobrancas ?? [])
-        .filter((c) => c.estado === 'emitida' || c.estado === 'paga')
-        .map((c) => c.id);
-      const idsParaAnular = ativasIds.filter((id) => cobrancasSelecionadas.has(id));
-      if (!idsParaAnular.length) {
-        toast.error('Seleciona pelo menos uma fatura para anular.');
-        return;
-      }
-      await anularCobrancasFaturacao(idsParaAnular);
-
-      // Só repõe o contrato a "não faturado" (limpa o snapshot de totais
-      // congelado) se NÃO sobrar nenhuma cobrança ativa — anular só ALGUMAS
-      // (ex.: um ciclo de faturação a mais, mantendo os restantes) não pode
-      // apagar o estado financeiro de cobranças que continuam válidas.
-      const sobraAlgumaAtiva = ativasIds.some((id) => !idsParaAnular.includes(id));
-      if (!sobraAlgumaAtiva) {
-        const { error: upErr } = await supabase
-          .from('contratos_renting')
-          .update({
-            estado_financeiro: 'pendente',
-            facturado_em: null,
-            total_subtotal: null,
-            total_iva: null,
-            total_final: null,
-          })
-          .eq('id', contrato.id);
-        if (upErr) throw upErr;
-      }
-
-      // Cobranças anuladas que tinham documento fiscal certificado — a
-      // reversão fiscal (NC) tem de ser feita à parte (achado ao testar
-      // manualmente: anular aqui nunca cancela o documento no KeyInvoice) e
-      // é fácil esquecer. Pergunta-se logo a seguir num pop-up (não uma
-      // notificação, fácil de perder/ignorar); se for dispensado, ficam
-      // listadas em "Faturas anuladas por creditar" para tratar mais tarde.
-      const fiscaisAnuladas = (cobrancas ?? []).filter(
-        (c) =>
-          idsParaAnular.includes(c.id) &&
-          c.emite_fatura_fiscal &&
-          temDocumentoFiscalCertificado(c, invoices)
+      const texto = motivoAnulacao ? textoMotivoAnulacao(motivoAnulacao, detalheAnulacao) : null;
+      const resultados = await anularCobrancas(
+        alvos.map((c) => ({ id: c.id, ref: c.documento_externo_ref, fiscal: ehFiscal(c) })),
+        motivoAnulacao && texto ? { motivo: motivoAnulacao, texto } : null,
+        {
+          anularNoFornecedor: anularFaturaNoProvider,
+          anularLocal: (id) => anularCobrancasFaturacao([id]),
+        }
       );
-      toast.success(
-        idsParaAnular.length === ativasIds.length
-          ? 'Faturação anulada — o contrato voltou a "não faturado".'
-          : `${idsParaAnular.length} fatura(s) anulada(s).`
+      const feitas = new Set(resultados.filter((r) => r.estado !== 'erro').map((r) => r.id));
+      const erros = resultados.flatMap((r) => (r.estado === 'erro' ? [r.erro] : []));
+      const paraNc = alvos.filter((c) =>
+        resultados.some((r) => r.id === c.id && r.estado === 'por_creditar')
       );
-      if (fiscaisAnuladas.length > 0) setNcPromptAlvos(fiscaisAnuladas);
-      setAnularOpen(false);
-      qc.invalidateQueries({ queryKey: ['renting'] });
-      qc.invalidateQueries({ queryKey: ['contrato-historico', contrato.id] });
-      refetchAll();
+
+      if (feitas.size > 0) {
+        // Só repõe o contrato a "não faturado" (limpa o snapshot de totais
+        // congelado) se NÃO sobrar nenhuma cobrança ativa — anular só ALGUMAS
+        // (ex.: um ciclo de faturação a mais, mantendo os restantes) não pode
+        // apagar o estado financeiro de cobranças que continuam válidas.
+        if (ativas.every((c) => feitas.has(c.id))) {
+          const { error: upErr } = await supabase
+            .from('contratos_renting')
+            .update({
+              estado_financeiro: 'pendente',
+              facturado_em: null,
+              total_subtotal: null,
+              total_iva: null,
+              total_final: null,
+            })
+            .eq('id', contrato.id);
+          if (upErr) erros.push(`O contrato não voltou a "não faturado": ${upErr.message}`);
+        }
+        const noFornecedor = resultados.filter(
+          (r) => r.estado === 'anulada' && r.noFornecedor !== 'sem_documento'
+        ).length;
+        const base =
+          feitas.size === ativas.length
+            ? 'Faturação anulada — o contrato voltou a "não faturado".'
+            : `${feitas.size} fatura(s) anulada(s).`;
+        toast.success(
+          noFornecedor > 0 ? `${base} Também anulada no programa de faturação.` : base
+        );
+        qc.invalidateQueries({ queryKey: ['renting'] });
+        qc.invalidateQueries({ queryKey: ['contrato-historico', contrato.id] });
+        qc.invalidateQueries({ queryKey: ['invoices-by-contrato', contrato.id] });
+        refetchAll();
+      }
+
+      if (erros.length > 0) {
+        // A janela fica aberta com os erros escritos; as que correram bem saem da seleção.
+        setErrosAnulacao(erros);
+        setCobrancasSelecionadas((prev) => new Set([...prev].filter((id) => !feitas.has(id))));
+        if (paraNc.length > 0) {
+          setNcMotivo(texto);
+          setNcFila((prev) => [...prev, ...paraNc]);
+        }
+      } else {
+        setAnularOpen(false);
+        if (paraNc.length > 0 || ncFila.length > 0) abrirNotasCredito([...ncFila, ...paraNc], texto);
+      }
     } catch (e: any) {
       console.error('Erro ao anular faturação:', e);
-      toast.error(`Erro ao anular faturação: ${e?.message ?? 'tente novamente'}`);
+      setErrosAnulacao([`Erro ao anular faturação: ${e?.message ?? 'tente novamente'}`]);
     } finally {
       setAnularBusy(false);
     }
@@ -796,6 +864,9 @@ export function ContratoTabFaturar({ contrato }: Props) {
                           .map((c) => c.id)
                       )
                     );
+                    setMotivoAnulacao(null);
+                    setDetalheAnulacao('');
+                    setErrosAnulacao([]);
                     setAnularOpen(true);
                   }}
                   disabled={anularBusy}
@@ -1076,8 +1147,23 @@ export function ContratoTabFaturar({ contrato }: Props) {
                   type="button"
                   variant="outline"
                   size="sm"
+                  className="h-7 gap-1.5 text-xs text-rose-600 dark:text-rose-400"
+                  onClick={() =>
+                    setAnularFaturaAlvo({
+                      cobrancaId: c.id,
+                      ref: c.documento_externo_ref,
+                      mesAnterior: faturaDeMesAnterior(dataDaFatura(c)),
+                    })
+                  }
+                >
+                  Anular fatura
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
                   className="h-7 gap-1.5 text-xs text-fuchsia-700 dark:text-fuchsia-300"
-                  onClick={() => setNcAutoAlvo(cobrancaParaNC(c))}
+                  onClick={() => abrirNotasCredito([c], null)}
                 >
                   Emitir Nota de Crédito
                 </Button>
@@ -1164,9 +1250,10 @@ export function ContratoTabFaturar({ contrato }: Props) {
       />
 
       <NotaCreditoDialog
+        key={ncAutoAlvo?.id ?? 'nc'}
         open={!!ncAutoAlvo}
         onOpenChange={(o) => {
-          if (!o) setNcAutoAlvo(null);
+          if (!o) abrirNotasCredito(ncFila, ncMotivo);
         }}
         cobranca={ncAutoAlvo}
         orgId={contrato.org_id}
@@ -1174,60 +1261,40 @@ export function ContratoTabFaturar({ contrato }: Props) {
         jaCreditado={ncAutoAlvo ? (ncPorCobranca[ncAutoAlvo.id] ?? 0) : 0}
         defaultMotivo={
           ncAutoAlvo
-            ? `Anulação da fatura ${ncAutoAlvo.documento_externo_ref ?? ''}`.trim()
+            ? (ncMotivo ??
+              `Anulação da fatura ${ncAutoAlvo.documento_externo_ref ?? ''}`.trim())
             : undefined
         }
         onEmitida={refetchAll}
       />
 
-      <AlertDialog
-        open={!!ncPromptAlvos}
+      <AnularFaturaFornecedorDialog
+        alvo={anularFaturaAlvo}
         onOpenChange={(o) => {
-          if (!o) setNcPromptAlvos(null);
+          if (!o) setAnularFaturaAlvo(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Emitir Nota de Crédito?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {ncPromptAlvos?.length === 1
-                ? `A fatura ${ncPromptAlvos[0].documento_externo_ref ?? ''} tinha documento fiscal certificado — anular aqui não o cancela no KeyInvoice. Emitir a Nota de Crédito agora?`
-                : `${ncPromptAlvos?.length ?? 0} das faturas anuladas tinham documento fiscal certificado. Isto abre a Nota de Crédito da primeira (${ncPromptAlvos?.[0]?.documento_externo_ref ?? ''}) — as restantes ficam em "Faturas anuladas por creditar", abaixo.`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setNcPromptAlvos(null)}>Agora não</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(e) => {
-                e.preventDefault();
-                const c = ncPromptAlvos?.[0];
-                setNcPromptAlvos(null);
-                if (c) setNcAutoAlvo(cobrancaParaNC(c));
-              }}
-            >
-              Emitir Nota de Crédito
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        onAnulada={() => {
+          qc.invalidateQueries({ queryKey: ['invoices-by-contrato', contrato.id] });
+          refetchAll();
+        }}
+      />
 
       <AlertDialog
         open={anularOpen}
         onOpenChange={(o) => {
-          if (!o && !anularBusy) setAnularOpen(false);
+          if (!o && !anularBusy) fecharAnulacao();
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>Anular a faturação deste contrato?</AlertDialogTitle>
             <AlertDialogDescription>
               Escolhe abaixo quais faturas anular — um contrato pode ter várias cobranças ativas
               (ciclos de faturação diferentes). Os lançamentos na conta-corrente das selecionadas
               (cobrança, recibos e notas de crédito) são estornados — o saldo fica a zero. Se
-              anulares todas, o contrato volta a <b>"não faturado"</b> e fica re-faturável. Esta
-              ação <b>não</b> emite Nota de Crédito nem cancela o documento fiscal no software de
-              faturação; se já tiver sido emitido um documento certificado, faça a reversão fiscal
-              (NC) separadamente.
+              anulares todas, o contrato volta a <b>"não faturado"</b> e fica re-faturável. Nas
+              faturas já emitidas no programa de faturação, o motivo decide se a fatura é anulada
+              lá ou corrigida por nota de crédito.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-1.5 max-h-64 overflow-y-auto rounded-md border p-2">
@@ -1274,6 +1341,29 @@ export function ContratoTabFaturar({ contrato }: Props) {
                 );
               })}
           </div>
+          {anulacaoPedeMotivo && (
+            <MotivoAnulacaoFatura
+              motivo={motivoAnulacao}
+              onMotivo={(m) => {
+                setMotivoAnulacao(m);
+                setErrosAnulacao([]);
+              }}
+              detalhe={detalheAnulacao}
+              onDetalhe={setDetalheAnulacao}
+              disabled={anularBusy}
+              mesAnterior={anulacaoMesAnterior}
+            />
+          )}
+          {errosAnulacao.length > 0 && (
+            <div
+              role="alert"
+              className="space-y-1 rounded-md border border-rose-300 bg-rose-50 p-2 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+            >
+              {errosAnulacao.map((m, i) => (
+                <p key={i}>{m}</p>
+              ))}
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={anularBusy}>Voltar</AlertDialogCancel>
             <AlertDialogAction
@@ -1281,7 +1371,11 @@ export function ContratoTabFaturar({ contrato }: Props) {
                 e.preventDefault();
                 anularFaturacao();
               }}
-              disabled={anularBusy || cobrancasSelecionadas.size === 0}
+              disabled={
+                anularBusy ||
+                cobrancasSelecionadas.size === 0 ||
+                (anulacaoPedeMotivo && !motivoAnulacao)
+              }
               className="bg-rose-600 hover:bg-rose-700"
             >
               {anularBusy
