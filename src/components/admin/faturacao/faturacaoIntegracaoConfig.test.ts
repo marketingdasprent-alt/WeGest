@@ -17,7 +17,7 @@ const base: FaturacaoFormFields = {
   endpoint: '',
   defaultProduct: '',
   defaultIdTax: '',
-  doctypes: { FT: '4', FR: '34', NC: '7', RC: '' },
+  doctypes: { FT: '4', FR: '34', NC: '7', ND: '', RC: '' },
   docseries: { ...CAMPOS_POR_TIPO_VAZIOS },
 };
 
@@ -25,7 +25,7 @@ describe('buildFaturacaoSettings', () => {
   it('grava as séries preenchidas ao lado dos tipos de documento', () => {
     const s = buildFaturacaoSettings({
       ...base,
-      docseries: { FT: '67', FR: ' 69 ', NC: '68', RC: '' },
+      docseries: { FT: '67', FR: ' 69 ', NC: '68', ND: '', RC: '' },
     });
     expect(s.doctypes).toEqual({ FT: '4', FR: '34', NC: '7' });
     expect(s.docseries).toEqual({ FT: '67', FR: '69', NC: '68' });
@@ -259,7 +259,13 @@ describe('validarServicoPrimavera', () => {
 
 describe('camposPorTipo', () => {
   it('carrega o que está gravado e deixa vazio o que falta', () => {
-    expect(camposPorTipo({ FT: '67', NC: '68' })).toEqual({ FT: '67', FR: '', NC: '68', RC: '' });
+    expect(camposPorTipo({ FT: '67', NC: '68' })).toEqual({
+      FT: '67',
+      FR: '',
+      NC: '68',
+      ND: '',
+      RC: '',
+    });
   });
 
   it('sem config dá tudo vazio', () => {
@@ -277,6 +283,27 @@ describe('camposPorTipo', () => {
       defaultIdTax: '',
       doctypes: camposPorTipo(gravado.doctypes),
       docseries: camposPorTipo(gravado.docseries),
+    });
+    expect(reconstruido).toEqual(gravado);
+  });
+
+  // A série da nota de débito (anula NC na KeyInvoice) era apagada ao guardar o
+  // diálogo e a conta voltava à série por omissão, não comunicada à AT.
+  it('abrir e guardar preserva a série da nota de débito (Dasp Rent Sul)', () => {
+    const gravado = {
+      provider: 'keyinvoice',
+      doctypes: { FT: '4', FR: '34', NC: '7' },
+      docseries: { FT: '67', FR: '69', NC: '68', ND: '35', RC: '70' },
+      precos_com_iva: true,
+    };
+    const reconstruido = buildFaturacaoSettings({
+      provider: gravado.provider,
+      endpoint: '',
+      defaultProduct: '',
+      defaultIdTax: '',
+      doctypes: camposPorTipo(gravado.doctypes),
+      docseries: camposPorTipo(gravado.docseries),
+      precosComIva: true,
     });
     expect(reconstruido).toEqual(gravado);
   });

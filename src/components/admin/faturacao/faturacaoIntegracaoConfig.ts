@@ -7,8 +7,16 @@
  * function.
  */
 
-export type TipoDocumentoFiscal = 'FT' | 'FR' | 'NC' | 'RC';
-export const TIPOS_DOCUMENTO_FISCAL: readonly TipoDocumentoFiscal[] = ['FT', 'FR', 'NC', 'RC'];
+/** ND (nota de débito) é o documento com que a KeyInvoice anula uma NC: a série
+ *  tem de estar comunicada à AT (Dasp Rent Sul usa a 35; a 53 por omissão não está). */
+export type TipoDocumentoFiscal = 'FT' | 'FR' | 'NC' | 'ND' | 'RC';
+export const TIPOS_DOCUMENTO_FISCAL: readonly TipoDocumentoFiscal[] = [
+  'FT',
+  'FR',
+  'NC',
+  'ND',
+  'RC',
+];
 
 type PorTipo = Partial<Record<TipoDocumentoFiscal, string>>;
 
@@ -88,7 +96,7 @@ export interface FaturacaoFormFields {
   metodoPagamento?: MetodoPagamentoServico;
 }
 
-export const CAMPOS_POR_TIPO_VAZIOS: CamposPorTipo = { FT: '', FR: '', NC: '', RC: '' };
+export const CAMPOS_POR_TIPO_VAZIOS: CamposPorTipo = { FT: '', FR: '', NC: '', ND: '', RC: '' };
 
 /** Campos do formulário a partir do que está gravado (ausente → vazio). */
 export function camposPorTipo(valores: PorTipo | undefined): CamposPorTipo {
@@ -96,6 +104,7 @@ export function camposPorTipo(valores: PorTipo | undefined): CamposPorTipo {
     FT: valores?.FT || '',
     FR: valores?.FR || '',
     NC: valores?.NC || '',
+    ND: valores?.ND || '',
     RC: valores?.RC || '',
   };
 }

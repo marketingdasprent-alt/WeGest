@@ -9,7 +9,7 @@ interface CodigosPorTipoFieldsProps {
   ajuda: string;
 }
 
-/** Quatro campos curtos, um por tipo fiscal (FT, FR, NC, RC): tipos de documento e séries. */
+/** Cinco campos curtos, um por tipo fiscal (FT, FR, NC, ND, RC): tipos de documento e séries. */
 export const CodigosPorTipoFields = ({
   label,
   valores,
@@ -18,7 +18,7 @@ export const CodigosPorTipoFields = ({
 }: CodigosPorTipoFieldsProps) => (
   <div className="space-y-2">
     <Label>{label}</Label>
-    <div className="grid grid-cols-4 gap-2">
+    <div className="grid grid-cols-5 gap-2">
       {TIPOS_DOCUMENTO_FISCAL.map((k) => (
         <div key={k} className="space-y-1">
           <span className="text-[11px] text-muted-foreground">{k}</span>
