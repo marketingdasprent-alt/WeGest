@@ -519,6 +519,14 @@
     "src/components/administrativo/motorista-resumo/calcularResumosSemana.ts",
     "src/components/administrativo/motorista-resumo/calcularResumosSemana.test.ts",
     "src/lib/resumoSemana/carregarDadosResumoSemana.ts",
-    "src/hooks/useContasResumoSemana.ts"
+    "src/hooks/useContasResumoSemana.ts",
+    "src/utils/combustivelFecho.ts",
+    "src/utils/combustivelFecho.test.ts",
+    "src/lib/diferencasFecho.ts",
+    "src/lib/diferencasFecho.test.ts",
+    "src/hooks/useAvaliacaoFecho.ts",
+    "src/hooks/useAvaliacaoFecho.test.tsx",
+    "src/components/renting/contratos/CombustivelEmFaltaResumo.tsx",
+    "src/components/renting/contratos/DiferencasFechoAviso.tsx"
   ]
 }

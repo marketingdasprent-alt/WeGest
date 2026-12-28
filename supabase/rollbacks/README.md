@@ -17,6 +17,9 @@ psql "$DATABASE_URL" -f supabase/rollbacks/<ficheiro>.sql
   `20260730084227_isolamento_anon_causa_raiz.sql`. Repõe os grants largos de
   `anon` e a política de inserção de leads sem restrição de organização. Não é
   um estado bom; é o estado anterior.
+- `20261228180000_rollback_combustivel_em_falta_no_fecho.sql` — reverte
+  `20261228180000_combustivel_em_falta_no_fecho.sql`. Pára a cobrança do
+  combustível em falta; o que já foi lançado fica.
 
 Nota: as restantes migrações de segurança de 2026-07-30 não têm ficheiro de
 rollback de propósito — seria um script pronto a correr que reabre um buraco.

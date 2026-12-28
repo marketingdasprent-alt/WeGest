@@ -86,6 +86,20 @@ interface LinhaArtigo {
   unidades: string;
   isentoIva: boolean;
   justificacao: string;
+  /** Só nas linhas que já vieram preenchidas. */
+  rotulo?: string;
+}
+
+/** Fatura que já abre com linhas preenchidas; quem fatura confirma ou corrige. */
+export interface NovaFaturaPreenchida {
+  /** Entra na descrição da cobrança, para se saber do que é a fatura. */
+  assunto: string;
+  /** Taxa do contrato; sem isto valia a taxa padrão. */
+  taxaIva: number;
+  /** `rotulo` das linhas que ficarem vai na descrição: uma linha retirada continua por faturar. */
+  linhas: { tipo: string; descricao: string; valor: number; rotulo: string }[];
+  /** Relê a BD antes de gravar: outra pessoa pode ter faturado o mesmo entretanto. */
+  aindaPorFaturar: (rotulos: string[]) => Promise<boolean>;
 }
 
 interface Props {
@@ -95,6 +109,8 @@ interface Props {
   destinatario: NovaFaturaDestinatario;
   motoristaEntidade?: NovaFaturaDestinatario | null;
   emitente?: FaturacaoDocEmitente | null;
+  /** Referência estável: mudar o objecto repõe as linhas. */
+  preenchida?: NovaFaturaPreenchida | null;
   onCriada: () => void;
 }
 
@@ -116,6 +132,7 @@ export function NovaFaturaDialog({
   destinatario,
   motoristaEntidade,
   emitente,
+  preenchida,
   onCriada,
 }: Props) {
   const qc = useQueryClient();
@@ -143,6 +160,26 @@ export function NovaFaturaDialog({
       observacoesIniciais({ matricula: alvo.matricula, notasExternas: alvo.notasExternas })
     );
   }, [open, alvo.id, alvo.matricula, alvo.notasExternas]);
+  useEffect(() => {
+    if (!open || !preenchida) return;
+    // Cancelar uma "Nova fatura" deixa as escolhas dela no diálogo.
+    setTipoDoc('fatura');
+    setMetodo('transferencia');
+    setDataDoc(hoje());
+    setDataVenc(maisDias(30));
+    setEntidade('cliente');
+    setLinhas(
+      preenchida.linhas.map((l) => ({
+        ...novaLinha(),
+        tipo: l.tipo,
+        descricao: l.descricao,
+        valor: l.valor.toFixed(2).replace('.', ','),
+        rotulo: l.rotulo,
+      }))
+    );
+    // Ao fechar limpa-se: a próxima "Nova fatura" não pode abrir com estas linhas.
+    return () => setLinhas([novaLinha()]);
+  }, [open, preenchida]);
   const [parcelamentoAlvo, setParcelamentoAlvo] = useState<ParcelamentoFaturaAlvo | null>(null);
 
   function patchLinha(key: string, patch: Partial<LinhaArtigo>) {
@@ -158,6 +195,7 @@ export function NovaFaturaDialog({
     setLinhas((prev) => (prev.length > 1 ? prev.filter((l) => l.key !== key) : prev));
   }
 
+  const taxaIva = preenchida?.taxaIva ?? IVA_PADRAO;
   const calc = useMemo(() => {
     let subtotal = 0;
     let totalIva = 0;
@@ -170,7 +208,7 @@ export function NovaFaturaDialog({
       const linhaSemIva = round2(valorUnit * unidades);
       if (linhaSemIva <= 0) continue;
 
-      const taxa = l.isentoIva ? 0 : IVA_PADRAO;
+      const taxa = l.isentoIva ? 0 : taxaIva;
       const linhaIva = round2(linhaSemIva * (taxa / 100));
 
       subtotal += linhaSemIva;
@@ -204,7 +242,7 @@ export function NovaFaturaDialog({
       itens,
       totalIsento: round2(totalIsento),
     };
-  }, [linhas]);
+  }, [linhas, taxaIva]);
 
   const linhasSemJustificacao = useMemo(
     () => linhas.filter((l) => num(l.valor) > 0 && l.isentoIva && !l.justificacao.trim()),
@@ -252,7 +290,15 @@ export function NovaFaturaDialog({
     setSubmitting(true);
     try {
       const tipoLabel = tipoDoc === 'fatura_recibo' ? 'Factura-Recibo' : 'Factura';
-      const descricao = `${tipoLabel} — ${alvo.codigoLabel} · Venc: ${dataVenc.split('-').reverse().join('/')}`;
+      const rotulos = linhas.flatMap((l) => (l.rotulo && num(l.valor) > 0 ? [l.rotulo] : []));
+      if (preenchida && rotulos.length > 0 && !(await preenchida.aindaPorFaturar(rotulos))) {
+        toast.error('Estes valores já foram faturados.');
+        onOpenChange(false);
+        return;
+      }
+      const assunto =
+        preenchida && rotulos.length > 0 ? ` · ${preenchida.assunto} (${rotulos.join(', ')})` : '';
+      const descricao = `${tipoLabel} — ${alvo.codigoLabel}${assunto} · Venc: ${dataVenc.split('-').reverse().join('/')}`;
       const emitidaEm = new Date(`${dataDoc}T12:00:00`).toISOString();
       const periodo = dataDoc; // fatura manual: período pontual (data do documento)
 
@@ -383,7 +429,7 @@ export function NovaFaturaDialog({
             </DialogTitle>
             <DialogDescription>
               Fatura adicional para {destinatario.nome}. Os valores são indicados{' '}
-              <strong>sem IVA</strong>; o IVA ({IVA_PADRAO}%) é somado no resumo.
+              <strong>sem IVA</strong>; o IVA ({taxaIva}%) é somado no resumo.
             </DialogDescription>
           </DialogHeader>
 
@@ -516,7 +562,7 @@ export function NovaFaturaDialog({
                   const linhaSemIva = round2(valorUnit * unidades);
                   const linhaTotal = l.isentoIva
                     ? linhaSemIva
-                    : round2(linhaSemIva * (1 + IVA_PADRAO / 100));
+                    : round2(linhaSemIva * (1 + taxaIva / 100));
                   const faltaMotivo = linhaSemIva > 0 && l.isentoIva && !l.justificacao.trim();
 
                   return (
@@ -524,7 +570,8 @@ export function NovaFaturaDialog({
                       <div className="grid grid-cols-2 sm:grid-cols-[170px_1fr_120px_70px_70px_110px_36px] gap-2 items-center">
                         <Select
                           value={l.tipo}
-                          onValueChange={(v) => patchLinha(l.key, { tipo: v })}
+                          // Outro artigo no lugar da diferença: ela continua por faturar.
+                          onValueChange={(v) => patchLinha(l.key, { tipo: v, rotulo: undefined })}
                         >
                           <SelectTrigger className="h-9">
                             <SelectValue placeholder="Tipo…" />
@@ -629,7 +676,7 @@ export function NovaFaturaDialog({
                     muted
                   />
                 )}
-                <ResumoRow label={`IVA (${IVA_PADRAO}%)`} value={formatCurrency(calc.iva)} muted />
+                <ResumoRow label={`IVA (${taxaIva}%)`} value={formatCurrency(calc.iva)} muted />
                 <div className="border-t border-border/60 my-1" />
                 <ResumoRow label="Total" value={formatCurrency(calc.totalComIva)} strong />
               </div>

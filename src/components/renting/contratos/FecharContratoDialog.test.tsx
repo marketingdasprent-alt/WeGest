@@ -94,6 +94,11 @@ vi.mock('@/contexts/TenantContext', () => ({
   useOrgId: () => 'org-1',
 }));
 
+const orgDefinicoes = vi.hoisted(() => ({ atual: null as Record<string, unknown> | null }));
+vi.mock('@/hooks/useOrgDefinicoes', () => ({
+  useOrgDefinicoes: () => ({ data: orgDefinicoes.atual }),
+}));
+
 // AssinaturasHandoverSection usa canvas + Supabase — mock simples.
 vi.mock('@/components/assinatura/AssinaturasHandoverSection', () => ({
   AssinaturasHandoverSection: React.forwardRef<
@@ -349,4 +354,48 @@ describe('FecharContratoDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: /fechar contrato/i }));
     await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
   });
+});
+
+describe('FecharContratoDialog — combustível em falta', () => {
+  const contrato = { km_saida: 1000, combustivel_saida: 'Cheio', regime: 'rent_a_car' };
+  const abrir = async (estadoFinanceiro: string, preco: number | null) => {
+    chainableState.viaturaIsSlot = false;
+    chainableState.contrato = { ...contrato, estado_financeiro: estadoFinanceiro };
+    orgDefinicoes.atual = preco == null ? {} : { combustivel_preco_oitavo: preco };
+    mockMutateAsync.mockClear();
+    renderWithProviders(
+      <FecharContratoDialog {...baseProps} motoristaId={null} estacaoOrigemId="est-1" />
+    );
+    // O km de saída no campo é o sinal de que os dados do contrato já chegaram.
+    await screen.findByDisplayValue('1000');
+    fireEvent.click(screen.getByText('3/4'));
+  };
+  const fechar = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /fechar contrato/i }));
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
+    return mockMutateAsync.mock.calls[0][0];
+  };
+
+  it('mostra a conta e respeita quem não quer cobrar', async () => {
+    await abrir('pendente', 12.5);
+    expect(screen.getByText(/2\/8 ×/)).toBeTruthy();
+    expect(screen.getByText(/entra na fatura/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: /cobrar combustível/i }));
+    expect((await fechar()).cobrarCombustivel).toBe(false);
+  }, 15000);
+
+  it.each(['facturado', 'pago'])(
+    'contrato %s: avisa que se fatura à parte',
+    async (estado) => {
+      await abrir(estado, 12.5);
+      expect(screen.getByText(/separador Faturar/)).toBeTruthy();
+    },
+    15000
+  );
+
+  it('sem preço definido não mostra nem manda nada', async () => {
+    await abrir('pendente', null);
+    expect(screen.queryByText('Combustível em falta')).toBeNull();
+    expect((await fechar()).cobrarCombustivel).toBeUndefined();
+  }, 15000);
 });

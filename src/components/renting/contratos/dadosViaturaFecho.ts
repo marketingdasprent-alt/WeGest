@@ -1,4 +1,5 @@
 import type { ContratoRenting } from '@/types/contratoRenting';
+import { lerOitavos } from '@/utils/combustivelFecho';
 
 export type ContratoDadosViatura = Pick<
   ContratoRenting,
@@ -12,25 +13,6 @@ export type ContratoDadosViatura = Pick<
   | 'eletricidade_saida'
   | 'eletricidade_entrada'
 >;
-
-const OITAVOS: Record<string, number> = {
-  reserva: 0,
-  vazio: 0,
-  '1/8': 1,
-  '1/4': 2,
-  '3/8': 3,
-  '1/2': 4,
-  '5/8': 5,
-  '3/4': 6,
-  '7/8': 7,
-  cheio: 8,
-};
-
-function lerOitavos(valor: string | null | undefined): number | null {
-  const chave = (valor ?? '').trim().toLowerCase();
-  if (!chave) return null;
-  return chave in OITAVOS ? OITAVOS[chave] : null;
-}
 
 function lerPercentagem(valor: string | null | undefined): number | null {
   const limpo = (valor ?? '').trim();
