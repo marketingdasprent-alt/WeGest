@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { pt } from 'date-fns/locale';
-import { ArrowRight, Car, Euro, Gauge, History, Loader2 } from 'lucide-react';
+import { ArrowRight, Car, Euro, Fuel, Gauge, History, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 
@@ -146,6 +146,21 @@ export const ContratoTabHistorico: React.FC<ContratoTabHistoricoProps> = ({
                             ({(v.km_entrada - v.km_saida).toLocaleString('pt-PT')} km)
                           </span>
                         )}
+                      </p>
+                    )}
+                    {(v.combustivel_saida ||
+                      v.combustivel_entrada ||
+                      v.eletricidade_saida ||
+                      v.eletricidade_entrada) && (
+                      <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1">
+                        <Fuel className="h-3 w-3 shrink-0" />
+                        Combustível{' '}
+                        {[v.combustivel_saida, v.eletricidade_saida].filter(Boolean).join(' · ') ||
+                          '—'}{' '}
+                        →{' '}
+                        {[v.combustivel_entrada, v.eletricidade_entrada]
+                          .filter(Boolean)
+                          .join(' · ') || '—'}
                       </p>
                     )}
                     <p className="text-xs text-muted-foreground mt-1">
