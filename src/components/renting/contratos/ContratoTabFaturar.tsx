@@ -51,6 +51,7 @@ import { useContratoCondutores } from '@/hooks/useContratoCondutores';
 import { useClientesEmpresas } from '@/hooks/useClientesEmpresas';
 import { faturaAnuladaNoFornecedor, temDocumentoFiscalCertificado } from '@/lib/cobrancaFiscal';
 import { useInvoicesByContrato, useEmitirEEscreverFatura } from '@/hooks/useFaturacao';
+import { useAvaliacaoFecho } from '@/hooks/useAvaliacaoFecho';
 import { usePedirFornecedor } from '@/hooks/useOpcoesFaturacao';
 import {
   baixarDocumentoPdf,
@@ -70,6 +71,12 @@ import {
   MotivoAnulacaoFatura,
 } from '@/components/faturacao/AnulacaoFatura';
 import { observacoesIniciais } from '@/lib/observacoesFatura';
+import {
+  ASSUNTO_DIFERENCAS,
+  diferencasPorFaturar,
+  type DiferencasPorFaturar,
+} from '@/lib/diferencasFecho';
+import { DiferencasFechoAviso } from './DiferencasFechoAviso';
 import { DURACAO_AVISO_FALHA_MS, mensagemFalhaEmissao } from '@/lib/faturacaoFalha';
 import { DocumentoPreviewDialog } from '@/components/faturacao/acordo/DocumentoPreviewDialog';
 import { estadoCobrancaDisplay } from '@/lib/estadoCobranca';
@@ -85,7 +92,10 @@ import {
   FaturacaoActionsToolbar,
   type ToolbarCobranca,
 } from '@/components/faturacao/FaturacaoActionsToolbar';
-import { NovaFaturaDialog } from '@/components/faturacao/NovaFaturaDialog';
+import {
+  NovaFaturaDialog,
+  type NovaFaturaPreenchida,
+} from '@/components/faturacao/NovaFaturaDialog';
 import { EnviarDocumentoEmailDialog } from '@/components/faturacao/EnviarDocumentoEmailDialog';
 import { DocumentosEmitidosExtra } from '@/components/faturacao/DocumentosEmitidosExtra';
 import {
@@ -144,6 +154,7 @@ export function ContratoTabFaturar({ contrato }: Props) {
   const qc = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [novaFaturaOpen, setNovaFaturaOpen] = useState(false);
+  const [faturaPreenchida, setFaturaPreenchida] = useState<NovaFaturaPreenchida | null>(null);
   const [reemitindoId, setReemitindoId] = useState<string | null>(null);
   const [baixandoId, setBaixandoId] = useState<string | null>(null);
   const [anularOpen, setAnularOpen] = useState(false);
@@ -182,6 +193,7 @@ export function ContratoTabFaturar({ contrato }: Props) {
 
   const { data: coberturas } = useContratoCoberturas(contrato.id);
   const { data: extras } = useContratoExtras(contrato.id);
+  const { data: avaliacaoFecho } = useAvaliacaoFecho(contrato.id);
   const { data: taxas } = useContratoTaxas(contrato.id);
   const { data: condutores } = useContratoCondutores(contrato.id);
   const { empresas } = useClientesEmpresas();
@@ -757,6 +769,41 @@ export function ContratoTabFaturar({ contrato }: Props) {
 
   const jaFacturado = contrato.estado_financeiro !== 'pendente';
 
+  // Só com tudo lido: sem as cobranças, propunha faturar o que já foi faturado.
+  const diferencas = useMemo(
+    () =>
+      avaliacaoFecho && extras && cobrancas
+        ? diferencasPorFaturar({
+            contrato,
+            avaliacao: avaliacaoFecho,
+            extras,
+            cobrancas,
+            creditado: ncPorCobranca ?? {},
+          })
+        : null,
+    [contrato, avaliacaoFecho, extras, cobrancas, ncPorCobranca]
+  );
+
+  function faturarDiferencas({ linhas, taxaIva }: DiferencasPorFaturar) {
+    setFaturaPreenchida({
+      assunto: ASSUNTO_DIFERENCAS,
+      taxaIva,
+      linhas,
+      aindaPorFaturar: async (rotulos) => {
+        const { data } = await refetchCobrancas({ throwOnError: true });
+        const agora = diferencasPorFaturar({
+          contrato,
+          avaliacao: avaliacaoFecho ?? { km: null, combustivel: null },
+          extras: extras ?? [],
+          cobrancas: data ?? [],
+          creditado: ncPorCobranca ?? {},
+        });
+        return rotulos.every((r) => agora?.linhas.some((l) => l.rotulo === r));
+      },
+    });
+    setNovaFaturaOpen(true);
+  }
+
   // Cobranças com saldos pré-computados — alvo de recibo / nota de crédito na toolbar.
   const toolbarCobrancas: ToolbarCobranca[] = useMemo(
     () =>
@@ -888,12 +935,22 @@ export function ContratoTabFaturar({ contrato }: Props) {
             emitente={emitente}
             onFaturar={jaFacturado || motivoSemBase ? undefined : () => setDialogOpen(true)}
             faturarLabel="Faturar contrato"
-            onNovaFatura={() => setNovaFaturaOpen(true)}
+            onNovaFatura={() => {
+              setFaturaPreenchida(null);
+              setNovaFaturaOpen(true);
+            }}
             cobrancas={toolbarCobrancas}
             onChanged={refetchAll}
           />
         </CardContent>
       </Card>
+
+      {diferencas && (
+        <DiferencasFechoAviso
+          diferencas={diferencas}
+          onFaturar={() => faturarDiferencas(diferencas)}
+        />
+      )}
 
       {/* Faturas/cobranças deste contrato */}
       <div>
@@ -1230,6 +1287,7 @@ export function ContratoTabFaturar({ contrato }: Props) {
         destinatario={clienteEntidade}
         motoristaEntidade={motoristaEntidade}
         emitente={emitente}
+        preenchida={faturaPreenchida}
         onCriada={refetchAll}
       />
 

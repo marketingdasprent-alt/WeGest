@@ -427,6 +427,9 @@ export interface FecharContratoArgs {
   fecharAgora?: boolean;
   /** false quando o gestor perdoa os km extra. Só conta com `recolha`. */
   cobrarKmExcedente?: boolean;
+  /** false quando o gestor perdoa o combustível em falta. Só vai quando a
+   *  organização tem preço definido — sem ele a coluna pode ainda não existir. */
+  cobrarCombustivel?: boolean;
 }
 
 type DanoDoFecho = NonNullable<FecharContratoRecolhaInfo['danos']>[number];
@@ -506,6 +509,7 @@ export function useFecharContrato() {
       marcarDuaDevolvida,
       fecharAgora,
       cobrarKmExcedente = true,
+      cobrarCombustivel,
     }: FecharContratoArgs): Promise<{ fechouAgora: boolean }> => {
       const { data: estacao, error: errEstacao } = await supabase
         .from('estacoes')
@@ -542,14 +546,17 @@ export function useFecharContrato() {
       // para a Folha de Danos ler o valor certo seja qual for o caminho.
       if (recolha) {
         const kmNum = Number(recolha.km);
+        // `cobrar_combustivel` é da migração 20261228180000; types.ts é regenerado depois.
+        const patch: TablesUpdate<'contratos_renting'> & { cobrar_combustivel?: boolean } = {
+          km_entrada: Number.isNaN(kmNum) ? null : kmNum,
+          ...(recolha.kmSaidaCorrigido != null ? { km_saida: recolha.kmSaidaCorrigido } : {}),
+          combustivel_entrada: recolha.combustivel,
+          ...(recolha.eletricidade ? { eletricidade_entrada: recolha.eletricidade } : {}),
+          ...(cobrarCombustivel != null ? { cobrar_combustivel: cobrarCombustivel } : {}),
+        };
         const { error: errKm } = await supabase
           .from('contratos_renting')
-          .update({
-            km_entrada: Number.isNaN(kmNum) ? null : kmNum,
-            ...(recolha.kmSaidaCorrigido != null ? { km_saida: recolha.kmSaidaCorrigido } : {}),
-            combustivel_entrada: recolha.combustivel,
-            ...(recolha.eletricidade ? { eletricidade_entrada: recolha.eletricidade } : {}),
-          })
+          .update(patch as TablesUpdate<'contratos_renting'>)
           .eq('id', contratoId);
         if (errKm) throw errKm;
 

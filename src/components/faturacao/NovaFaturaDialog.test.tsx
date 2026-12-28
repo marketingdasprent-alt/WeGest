@@ -104,3 +104,96 @@ describe('NovaFaturaDialog — inserir linha', () => {
     }
   });
 });
+
+describe('NovaFaturaDialog — aberta com linhas preenchidas', () => {
+  const aindaPorFaturar = vi.fn();
+  const preenchida = {
+    assunto: 'Diferenças do fecho',
+    taxaIva: 6,
+    aindaPorFaturar,
+    linhas: [
+      { tipo: 'Extra', descricao: 'Km excedente no fecho', valor: 62.5, rotulo: 'km extra' },
+      {
+        tipo: 'Combustível',
+        descricao: 'Combustível em falta no fecho',
+        valor: 37.5,
+        rotulo: 'combustível',
+      },
+    ],
+  };
+  const dialogo = (props: { open: boolean; preenchida: typeof preenchida | null }) => (
+    <QueryClientProvider client={new QueryClient()}>
+      <NovaFaturaDialog
+        {...props}
+        onOpenChange={() => {}}
+        alvo={{ tipo: 'contrato', id: 'ct-1', orgId: 'org-1', codigoLabel: 'Contrato #1' }}
+        destinatario={{ id: 'cli-1', nome: 'Cliente Um' }}
+        onCriada={() => {}}
+      />
+    </QueryClientProvider>
+  );
+  const valores = () =>
+    screen.getAllByPlaceholderText('0,00').map((i) => (i as HTMLInputElement).value);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    aindaPorFaturar.mockResolvedValue(true);
+    carregarCliente.mockResolvedValue({ nome: 'Cliente Um' });
+    emitirMutate.mockResolvedValue({ fullDocNumber: 'FT 1/1', invoice: null });
+    insertMock.mockReturnValue({
+      select: () => ({ single: () => Promise.resolve({ data: { id: 'cob-1' }, error: null }) }),
+    });
+  });
+
+  it('não emite sozinha; ao criar, a cobrança leva o assunto e a soma das linhas', async () => {
+    render(dialogo({ open: true, preenchida }));
+    expect(valores()).toEqual(['62,50', '37,50']);
+    expect(emitirMutate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Criar$/ }));
+    await waitFor(() => expect(emitirMutate).toHaveBeenCalledTimes(1));
+    expect(insertMock.mock.calls[0][0]).toMatchObject({
+      contrato_id: 'ct-1',
+      valor_sem_iva: 100,
+      taxa_iva: 6,
+    });
+    expect(insertMock.mock.calls[0][0].descricao).toContain(
+      'Contrato #1 · Diferenças do fecho (km extra, combustível) ·'
+    );
+  });
+
+  it('linha retirada não fica marcada como faturada', async () => {
+    render(dialogo({ open: true, preenchida }));
+    fireEvent.click(screen.getAllByTitle('Eliminar linha')[1]);
+    fireEvent.click(screen.getByRole('button', { name: /^Criar$/ }));
+    await waitFor(() => expect(insertMock).toHaveBeenCalledTimes(1));
+    expect(insertMock.mock.calls[0][0].descricao).toContain('Diferenças do fecho (km extra) ·');
+  });
+
+  it('não herda as escolhas de uma "Nova fatura" cancelada', async () => {
+    const { rerender } = render(dialogo({ open: true, preenchida: null }));
+    fireEvent.click(screen.getByRole('button', { name: 'Factura-Recibo' }));
+    rerender(dialogo({ open: false, preenchida: null }));
+    rerender(dialogo({ open: true, preenchida }));
+    fireEvent.click(screen.getByRole('button', { name: /^Criar$/ }));
+    await waitFor(() => expect(insertMock).toHaveBeenCalledTimes(1));
+    expect(insertMock.mock.calls[0][0].descricao).toMatch(/^Factura —/);
+  });
+
+  it('já faturado por outra pessoa: não grava nem emite', async () => {
+    aindaPorFaturar.mockResolvedValue(false);
+    render(dialogo({ open: true, preenchida }));
+    fireEvent.click(screen.getByRole('button', { name: /^Criar$/ }));
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalled());
+    expect(aindaPorFaturar).toHaveBeenCalledWith(['km extra', 'combustível']);
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(emitirMutate).not.toHaveBeenCalled();
+  });
+
+  it('fechada sem criar, a "Nova fatura" seguinte abre vazia', () => {
+    const { rerender } = render(dialogo({ open: true, preenchida }));
+    rerender(dialogo({ open: false, preenchida }));
+    rerender(dialogo({ open: true, preenchida: null }));
+    expect(valores()).toEqual(['']);
+  });
+});

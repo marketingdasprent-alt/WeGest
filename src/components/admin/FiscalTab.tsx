@@ -17,11 +17,16 @@ export const FiscalTab: React.FC = () => {
 
   const [ivaRentACar, setIvaRentACar] = useState('');
   const [ivaTvde, setIvaTvde] = useState('');
+  const [precoCombustivel, setPrecoCombustivel] = useState('');
+
+  // Antes da migração 20261228180000 a coluna não existe: sem campo, e o IVA guarda-se na mesma.
+  const temPrecoCombustivel = !!definicoes && 'combustivel_preco_oitavo' in definicoes;
 
   useEffect(() => {
     if (definicoes) {
       setIvaRentACar(String(definicoes.iva_rent_a_car));
       setIvaTvde(String(definicoes.iva_tvde));
+      setPrecoCombustivel(String(definicoes.combustivel_preco_oitavo ?? ''));
     }
   }, [definicoes]);
 
@@ -36,10 +41,19 @@ export const FiscalTab: React.FC = () => {
       toast.error('IVA TVDE inválido — tem de estar entre 0 e 100.');
       return;
     }
+    const preco = precoCombustivel.trim() ? Number(precoCombustivel) : null;
+    if (preco != null && !(preco >= 0.01 && preco < 1000)) {
+      toast.error('Preço do combustível inválido. Deixa vazio para não cobrar.');
+      return;
+    }
     updateMutation.mutate(
-      { iva_rent_a_car: rac, iva_tvde: tvde },
       {
-        onSuccess: () => toast.success('Taxas de IVA guardadas.'),
+        iva_rent_a_car: rac,
+        iva_tvde: tvde,
+        ...(temPrecoCombustivel ? { combustivel_preco_oitavo: preco } : {}),
+      },
+      {
+        onSuccess: () => toast.success('Definições fiscais guardadas.'),
         onError: (e) => toast.error(e instanceof Error ? e.message : 'Erro ao guardar.'),
       }
     );
@@ -90,6 +104,27 @@ export const FiscalTab: React.FC = () => {
                 />
               </div>
             </div>
+            {temPrecoCombustivel && (
+              <div className="space-y-2">
+                <Label htmlFor="preco-combustivel">
+                  Combustível em falta no fecho (€ por 1/8 de depósito)
+                </Label>
+                <Input
+                  id="preco-combustivel"
+                  type="number"
+                  min={0.01}
+                  step="0.01"
+                  placeholder="Vazio: não se cobra"
+                  value={precoCombustivel}
+                  onChange={(e) => setPrecoCombustivel(e.target.value)}
+                  aria-describedby="preco-combustivel-ajuda"
+                />
+                <p id="preco-combustivel-ajuda" className="text-xs text-muted-foreground">
+                  No rent-a-car é sem IVA e entra na fatura. No TVDE é o valor debitado ao
+                  motorista.
+                </p>
+              </div>
+            )}
             <Button onClick={handleSave} disabled={updateMutation.isPending}>
               {updateMutation.isPending && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
               Guardar

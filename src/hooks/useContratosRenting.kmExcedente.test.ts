@@ -123,6 +123,22 @@ describe('useFecharContrato — km extra', () => {
     );
   });
 
+  // Sem preço definido a coluna pode ainda não existir: mandá-la impedia de fechar.
+  it('combustível: só manda a escolha quando a recebe, e antes de fechar', async () => {
+    const { chains } = setupSupabase(previsao);
+    await fechar(args());
+    for (const [patch] of chains.contratos_renting.update.mock.calls) {
+      expect(patch).not.toHaveProperty('cobrar_combustivel');
+    }
+
+    const { chains: comEscolha } = setupSupabase(previsao);
+    await fechar(args({ cobrarCombustivel: false }));
+    expect(comEscolha.contratos_renting.update.mock.calls[0][0]).toMatchObject({
+      combustivel_entrada: 'meio',
+      cobrar_combustivel: false,
+    });
+  });
+
   // Vai no update do km, antes do que fecha: o trigger calcula com o valor certo.
   it('km de saída corrigido grava-se antes de fechar', async () => {
     const { chains } = setupSupabase(previsao);

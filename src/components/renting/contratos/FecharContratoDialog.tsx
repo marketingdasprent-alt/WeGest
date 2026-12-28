@@ -49,10 +49,13 @@ import { RegistoViaturaSection } from '@/components/entrega/RegistoViaturaSectio
 import { useRascunho } from '@/hooks/useRascunho';
 import { pastaRascunhoDanos } from '@/lib/fotosDano';
 import { useFecharContrato } from '@/hooks/useContratosRenting';
+import { useOrgDefinicoes } from '@/hooks/useOrgDefinicoes';
 import { computeFechoRapidoDefaults } from './fecharContratoDefaults';
+import { CombustivelEmFaltaResumo } from './CombustivelEmFaltaResumo';
 import { KmExcedenteResumo } from './KmExcedenteResumo';
 import { KmSaidaCorrecao } from './KmSaidaCorrecao';
 import { calcularKmExcedente, kmAbaixoDaSaida, lerKmSaidaCorrigido } from '@/utils/kmExcedente';
+import { calcularCombustivelEmFalta } from '@/utils/combustivelFecho';
 import { useEstacoes } from '@/hooks/useEstacoes';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -224,6 +227,9 @@ export const FecharContratoDialog: React.FC<FecharContratoDialogProps> = ({
   const [novosDanos, setNovosDanos] = useState<NovoDano[]>([]);
   // O gestor pode perdoar os km extra (ex.: oferta comercial).
   const [cobrarKmExcedente, setCobrarKmExcedente] = useState(true);
+  const [cobrarCombustivel, setCobrarCombustivel] = useState(true);
+  const { data: orgDefinicoes } = useOrgDefinicoes();
+  const precoOitavo = orgDefinicoes?.combustivel_preco_oitavo ?? null;
 
   // Rascunho da recolha por contrato (IndexedDB, o mesmo hook do calendário).
   // Um erro a fechar, um refresh ou o telemóvel a matar a página deixavam de
@@ -404,7 +410,7 @@ export const FecharContratoDialog: React.FC<FecharContratoDialogProps> = ({
         kmAdicionalValor: data.km_adicional_valor ?? null,
         regime: data.regime ?? null,
         dataInicio: data.data_inicio ?? null,
-        faturado: data.estado_financeiro === 'facturado',
+        faturado: ['facturado', 'pago'].includes(data.estado_financeiro),
       };
     },
   });
@@ -419,6 +425,11 @@ export const FecharContratoDialog: React.FC<FecharContratoDialogProps> = ({
     kmEntrada,
     kmsIncluidos: contexto?.kmsIncluidos,
     kmAdicionalValor: contexto?.kmAdicionalValor,
+  });
+  const combustivelEmFalta = calcularCombustivelEmFalta({
+    saida: contexto?.combustivelSaida,
+    entrada: combustivel,
+    precoOitavo,
   });
   // Km abaixo do de saída é km mal escrito (#20): não deixa fechar até corrigir.
   const kmErrado = !viaturaEhSlot && registarAgora && kmAbaixoDaSaida(kmSaida, kmEntrada);
@@ -439,6 +450,7 @@ export const FecharContratoDialog: React.FC<FecharContratoDialogProps> = ({
     setNivelEletrico('');
     setDuaDevolvido(false);
     setCobrarKmExcedente(true);
+    setCobrarCombustivel(true);
     setKmSaidaCorrigidoTexto(null);
     // Só os object URLs são nossos; as miniaturas assinadas do bucket não se revogam.
     novosDanos.forEach((d) =>
@@ -676,6 +688,7 @@ export const FecharContratoDialog: React.FC<FecharContratoDialogProps> = ({
       // devolução, regista dua_devolvida_em no contrato (fecha o ciclo do aviso).
       marcarDuaDevolvida: !viaturaEhSlot && duaOriginalComMotorista && duaDevolvido,
       cobrarKmExcedente,
+      cobrarCombustivel: precoOitavo != null ? cobrarCombustivel : undefined,
       // Slot não tem recolha física a capturar, mas o fecho é sempre
       // definitivo — toast "Contrato fechado", não "Recolha agendada".
       fecharAgora: viaturaEhSlot,
@@ -1030,6 +1043,17 @@ export const FecharContratoDialog: React.FC<FecharContratoDialogProps> = ({
                       cobrar={cobrarKmExcedente}
                       onCobrarChange={setCobrarKmExcedente}
                       temMotorista={temMotorista}
+                    />
+                    <CombustivelEmFaltaResumo
+                      falta={combustivelEmFalta}
+                      saida={contexto?.combustivelSaida ?? null}
+                      entrada={combustivel}
+                      precoOitavo={precoOitavo}
+                      regime={contexto?.regime ?? null}
+                      faturado={contexto?.faturado ?? false}
+                      temMotorista={temMotorista}
+                      cobrar={cobrarCombustivel}
+                      onCobrarChange={setCobrarCombustivel}
                     />
                     <KmSaidaCorrecao
                       kmSaidaGravado={contexto?.kmSaida ?? null}

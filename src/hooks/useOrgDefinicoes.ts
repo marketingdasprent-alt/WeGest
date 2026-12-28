@@ -1,10 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useTenant } from '@/contexts/TenantContext';
-import type { Tables } from '@/integrations/supabase/types';
+import type { Tables, TablesUpdate } from '@/integrations/supabase/types';
 import type { ContratoModalidade } from '@/types/contratoRenting';
 
-export type OrgDefinicoes = Tables<'org_definicoes'>;
+// Opcional: a coluna nasce na migração 20261228180000 e ainda não está no types.ts.
+export type OrgDefinicoes = Tables<'org_definicoes'> & {
+  /** Preço por 1/8 de depósito em falta no fecho. Vazio = não se cobra. */
+  combustivel_preco_oitavo?: number | null;
+};
 
 const QUERY_KEY = ['org-definicoes'] as const;
 
@@ -41,7 +45,10 @@ export function useOrgDefinicoes() {
 }
 
 type UpdateOrgDefinicoesArgs = Partial<
-  Pick<OrgDefinicoes, 'iva_rent_a_car' | 'iva_tvde' | 'privacidade_por_gestor'>
+  Pick<
+    OrgDefinicoes,
+    'iva_rent_a_car' | 'iva_tvde' | 'privacidade_por_gestor' | 'combustivel_preco_oitavo'
+  >
 >;
 
 /** Atualiza definições da organização actual (só admin — gerido por RLS). */
@@ -52,7 +59,10 @@ export function useUpdateOrgDefinicoes() {
   return useMutation({
     mutationFn: async (patch: UpdateOrgDefinicoesArgs): Promise<void> => {
       if (!orgId) throw new Error('Organização não definida');
-      const { error } = await supabase.from('org_definicoes').update(patch).eq('org_id', orgId);
+      const { error } = await supabase
+        .from('org_definicoes')
+        .update(patch as TablesUpdate<'org_definicoes'>)
+        .eq('org_id', orgId);
       if (error) throw error;
     },
     onSuccess: () => {

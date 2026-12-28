@@ -26,8 +26,7 @@ export function destinoKmExtra(ctx: {
   }
   if (ctx.faturado) {
     return {
-      texto:
-        'Contrato já faturado — fica nos extras e tens de emitir à parte a fatura dos km extra.',
+      texto: 'Contrato já faturado — depois do fecho, emite a fatura no separador Faturar.',
       faturarAParte: true,
     };
   }
