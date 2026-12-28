@@ -13,6 +13,7 @@ function props(over: Partial<Parameters<typeof FaturacaoToolbarSection>[0]> = {}
     pesquisa: '',
     onPesquisaChange: vi.fn(),
     docTipo: 'todos',
+    docTipoOptions: [{ value: 'fatura', label: 'Fatura', count: 3 }],
     onDocTipoChange: vi.fn(),
     utilizador: 'todos',
     utilizadores: ['Marcia Gil'],

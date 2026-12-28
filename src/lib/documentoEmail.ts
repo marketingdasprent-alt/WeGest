@@ -3,7 +3,7 @@
  * A lógica testável (rótulos, mensagens por defeito, assunto, nome do ficheiro,
  * validação de email) vive aqui; o envio efetivo está em `emailDocumentoFiscal.ts`.
  */
-import type { InvoiceMetadata, TipoFatura } from '@/types/faturacao';
+import type { InvoiceMetadata, TipoDocumentoFiscal } from '@/types/faturacao';
 
 export type IdiomaEmail = 'pt' | 'en' | 'es';
 
@@ -13,14 +13,32 @@ export const IDIOMAS_EMAIL: { value: IdiomaEmail; label: string }[] = [
   { value: 'es', label: 'Español' },
 ];
 
-const TIPO_DOC_LABEL: Record<IdiomaEmail, Record<TipoFatura, string>> = {
-  pt: { FT: 'Fatura', FR: 'Fatura-Recibo', NC: 'Nota de Crédito', RC: 'Recibo' },
-  en: { FT: 'Invoice', FR: 'Invoice-Receipt', NC: 'Credit Note', RC: 'Receipt' },
-  es: { FT: 'Factura', FR: 'Factura-Recibo', NC: 'Nota de Crédito', RC: 'Recibo' },
+const TIPO_DOC_LABEL: Record<IdiomaEmail, Record<TipoDocumentoFiscal, string>> = {
+  pt: {
+    FT: 'Fatura',
+    FR: 'Fatura-Recibo',
+    NC: 'Nota de Crédito',
+    RC: 'Recibo',
+    ND: 'Nota de Débito',
+  },
+  en: {
+    FT: 'Invoice',
+    FR: 'Invoice-Receipt',
+    NC: 'Credit Note',
+    RC: 'Receipt',
+    ND: 'Debit Note',
+  },
+  es: {
+    FT: 'Factura',
+    FR: 'Factura-Recibo',
+    NC: 'Nota de Crédito',
+    RC: 'Recibo',
+    ND: 'Nota de Débito',
+  },
 };
 
 /** Rótulo legível do tipo de documento no idioma dado (fallback PT). */
-export function tipoDocumentoLabel(tipo: TipoFatura, idioma: IdiomaEmail = 'pt'): string {
+export function tipoDocumentoLabel(tipo: TipoDocumentoFiscal, idioma: IdiomaEmail = 'pt'): string {
   return TIPO_DOC_LABEL[idioma]?.[tipo] ?? TIPO_DOC_LABEL.pt[tipo] ?? tipo;
 }
 

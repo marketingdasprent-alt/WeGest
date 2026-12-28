@@ -1,6 +1,5 @@
+import type { ReactNode } from 'react';
 import { Info } from 'lucide-react';
-import { FaturacaoTabela } from '../../FaturacaoTabela';
-import type { FaturacaoRow } from '../../faturacao';
 import {
   Pagination,
   PaginationContent,
@@ -11,41 +10,36 @@ import {
 } from '@/components/ui/pagination';
 
 interface FaturacaoListaSectionProps {
-  rows: FaturacaoRow[];
-  loading: boolean;
-  pageSize: number;
+  /** A tabela, ou os blocos dos anulamentos. */
+  children: ReactNode;
   page: number;
   totalPages: number;
   pageWindow: number[];
   capped: boolean;
   listCap: number;
-  onRowClick: (row: FaturacaoRow) => void;
   goToPage: (p: number) => void;
 }
 
-/** Secção de listagem: tabela + paginação + aviso de limite. */
+/** Secção de listagem: aviso de limite, conteúdo e paginação. */
 export function FaturacaoListaSection({
-  rows,
-  loading,
-  pageSize,
+  children,
   page,
   totalPages,
   pageWindow,
   capped,
   listCap,
-  onRowClick,
   goToPage,
 }: FaturacaoListaSectionProps) {
   return (
     <>
       {capped && (
-        <p className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+        <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
           <Info className="h-3.5 w-3.5 shrink-0" />A mostrar os {listCap} registos mais recentes.
           Use o filtro de datas para ver períodos anteriores.
         </p>
       )}
 
-      <FaturacaoTabela rows={rows} loading={loading} pageSize={pageSize} onRowClick={onRowClick} />
+      {children}
 
       {totalPages > 1 && (
         <div className="flex flex-col items-center gap-2">

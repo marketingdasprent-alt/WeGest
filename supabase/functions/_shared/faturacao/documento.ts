@@ -7,6 +7,8 @@ export interface PedidoDocumento {
   provider_doctype?: string;
   provider_docnum?: string;
   serie?: string;
+  /** Pede a Nota de Débito que anulou esta NC, e não a própria NC. */
+  anulacao?: boolean;
 }
 
 export interface FaturaDoDocumento {
@@ -16,9 +18,10 @@ export interface FaturaDoDocumento {
   provider_doctype: string | null;
   provider_docnum: string | null;
   serie: string | null;
+  raw_response?: unknown;
 }
 
-export type DocumentoConsultado = Omit<PedidoDocumento, 'invoice_id'>;
+export type DocumentoConsultado = Omit<PedidoDocumento, 'invoice_id' | 'anulacao'>;
 
 /** O mínimo do query builder do supabase-js usado aqui; deixa testar sem cliente real. */
 export interface ConsultaFaturas {
@@ -34,7 +37,8 @@ export interface BdFaturas {
 
 export class DocumentoNaoEncontradoError extends Error {}
 
-const COLUNAS = 'integracao_id, contrato_id, cobranca_id, provider_doctype, provider_docnum, serie';
+const COLUNAS =
+  'integracao_id, contrato_id, cobranca_id, provider_doctype, provider_docnum, serie, raw_response';
 
 /**
  * A fatura do pedido, sempre dentro da org de quem pede. Pelo id quando vem: duas empresas da
@@ -61,11 +65,29 @@ export async function faturaDoDocumento(
   return (data as FaturaDoDocumento | null) ?? null;
 }
 
+/**
+ * A Nota de Débito que anulou a NC, lida do que ficou gravado na própria NC. Os números nunca
+ * vêm do pedido: senão dava para ler qualquer documento da conta de faturação.
+ */
+function notaDebitoDaFatura(fatura: FaturaDoDocumento | null): DocumentoConsultado {
+  const nd = (
+    fatura?.raw_response as { anulacao?: { nota_debito?: Record<string, unknown> } } | null
+  )?.anulacao?.nota_debito;
+  const texto = (v: unknown) => (v == null || v === '' ? undefined : String(v));
+  const doctype = texto(nd?.doctype);
+  const docnum = texto(nd?.docnum);
+  if (!doctype || !docnum) {
+    throw new DocumentoNaoEncontradoError('Esta anulação não tem Nota de Débito emitida.');
+  }
+  return { provider_doctype: doctype, provider_docnum: docnum, serie: texto(nd?.serie) };
+}
+
 /** O documento a pedir ao fornecedor: o da fatura encontrada, senão o que o chamador mandou. */
 export function documentoDaConsulta(
   fatura: FaturaDoDocumento | null,
   pedido: PedidoDocumento
 ): DocumentoConsultado {
+  if (pedido.anulacao) return notaDebitoDaFatura(fatura);
   if (!fatura?.provider_docnum) {
     return {
       provider_doctype: pedido.provider_doctype,

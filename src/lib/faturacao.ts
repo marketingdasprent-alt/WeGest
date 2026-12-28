@@ -497,9 +497,12 @@ export async function anularCobrancasFaturacao(cobrancaIds: string[]): Promise<v
 
 /** Obtém o PDF (base64) de um documento já emitido. */
 export async function fetchDocumentoPdf(invoice: InvoiceMetadata): Promise<string> {
+  // Uma Nota de Débito traz o id da NC que anulou; `anulacao` diz ao servidor qual das duas é.
+  const isNotaDebito = invoice.tipo === 'ND';
   const { data, error } = await supabase.functions.invoke<{
     success: boolean;
     base64?: string;
+    anulacao?: boolean;
     error?: string;
   }>(FN, {
     body: {
@@ -509,16 +512,23 @@ export async function fetchDocumentoPdf(invoice: InvoiceMetadata): Promise<strin
       provider_doctype: invoice.provider_doctype,
       provider_docnum: invoice.provider_docnum,
       serie: invoice.serie ?? undefined,
+      ...(isNotaDebito ? { anulacao: true } : {}),
     },
   });
   if (error) throw new Error(error.message || 'Falha a obter o PDF');
   if (!data?.success || !data.base64) throw new Error(data?.error || 'PDF indisponível');
+  // Um servidor por atualizar ignora o pedido e devolve a NC: nunca a mostrar como se fosse a ND.
+  if (isNotaDebito && !data.anulacao) throw new Error('Nota de débito ainda indisponível');
   return data.base64;
 }
 
 /** Faz download do PDF de um documento (converte o base64 e dispara o download). */
 export async function baixarDocumentoPdf(invoice: InvoiceMetadata): Promise<void> {
-  const base64 = await fetchDocumentoPdf(invoice);
+  guardarDocumentoPdf(invoice, await fetchDocumentoPdf(invoice));
+}
+
+/** Guarda no computador um PDF já obtido. */
+export function guardarDocumentoPdf(invoice: InvoiceMetadata, base64: string): void {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
   const a = document.createElement('a');

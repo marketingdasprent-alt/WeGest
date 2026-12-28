@@ -4,6 +4,8 @@
 // payload e lê `invoices`.
 
 export type TipoFatura = 'FT' | 'FR' | 'NC' | 'RC'; // Fatura, Fatura-Recibo, Nota de Crédito, Recibo
+/** Inclui a Nota de Débito, que só existe para anular uma NC e fica gravada dentro dela. */
+export type TipoDocumentoFiscal = TipoFatura | 'ND';
 
 export interface ItemFatura {
   descricao: string;
@@ -66,7 +68,7 @@ export interface InvoiceMetadata {
   org_id: string;
   contrato_id: string | null;
   cobranca_id: string | null;
-  tipo: TipoFatura;
+  tipo: TipoDocumentoFiscal;
   provider: string | null; // slug do provider que emitiu (ex.: 'keyinvoice')
   provider_doctype: string | null; // DocType do provider (p/ obter o PDF)
   provider_docnum: string | null; // DocNum do provider (p/ obter o PDF)

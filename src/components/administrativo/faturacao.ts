@@ -48,16 +48,20 @@ export type DocTipo =
   | 'nota_credito'
   | 'dano'
   | 'ajuste'
-  | 'estorno';
+  | 'anulamento_fatura'
+  | 'anulamento_nota_credito'
+  | 'anulamento_recibo';
 
 export const DOC_TIPO_LABEL: Record<DocTipo, string> = {
   fatura: 'Fatura',
   fatura_recibo: 'Fatura-Recibo',
   recibo: 'Recibo',
-  nota_credito: 'Nota de Crédito',
+  nota_credito: 'Nota de crédito',
   dano: 'Dano',
   ajuste: 'Ajuste',
-  estorno: 'Anulamento',
+  anulamento_fatura: 'Anulamento de fatura',
+  anulamento_nota_credito: 'Anulamento de nota de crédito',
+  anulamento_recibo: 'Anulamento de recibo',
 };
 
 export const DOC_TIPO_CLASS: Record<DocTipo, string> = {
@@ -67,7 +71,9 @@ export const DOC_TIPO_CLASS: Record<DocTipo, string> = {
   nota_credito: 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400',
   dano: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
   ajuste: 'bg-muted text-muted-foreground',
-  estorno: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
+  anulamento_fatura: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
+  anulamento_nota_credito: 'bg-orange-500/10 text-orange-700 dark:text-orange-400',
+  anulamento_recibo: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
 };
 
 /** Uma cobrança gerada como "Factura-Recibo" (pelo descritivo). */
@@ -77,15 +83,25 @@ function isFaturaReciboDesc(desc: string | null | undefined): boolean {
   return d.startsWith('factura-recibo') || d.startsWith('fatura-recibo');
 }
 
+/**
+ * Movimento lançado pela base de dados quando uma nota de crédito é anulada
+ * ("Estorno de nota de crédito anulada"). O sinal não chega para o reconhecer: uma NC de
+ * uma fatura já anulada também lança um débito, mas na emissão.
+ */
+export function isEstornoDeNotaCredito(desc: string | null | undefined): boolean {
+  return (desc ?? '').trim().toLowerCase().startsWith('estorno');
+}
+
 /** Tipo de documento de um único movimento (sem emparelhar). */
 function singleDocTipo(m: MovimentoRaw): DocTipo {
-  if (m.origem === 'nota_credito') return 'nota_credito'; // crédito = NC; débito = estorno da NC
+  if (m.origem === 'nota_credito')
+    return isEstornoDeNotaCredito(m.descricao) ? 'anulamento_nota_credito' : 'nota_credito';
   if (m.origem === 'cobranca') {
-    if (m.tipo === 'credito') return 'estorno'; // estorno de cobrança anulada
+    if (m.tipo === 'credito') return 'anulamento_fatura';
     return isFaturaReciboDesc(m.descricao) ? 'fatura_recibo' : 'fatura';
   }
   if (m.origem === 'recibo') {
-    return m.tipo === 'debito' ? 'estorno' : 'recibo'; // débito = estorno de recibo anulado
+    return m.tipo === 'debito' ? 'anulamento_recibo' : 'recibo';
   }
   if (m.origem === 'dano') return 'dano';
   return 'ajuste';
@@ -117,6 +133,8 @@ interface EmbedRecibo {
   documento_externo_ref: string | null;
   referencia: string | null;
   data_recibo: string | null;
+  estado?: string | null;
+  observacoes?: string | null;
 }
 interface EmbedContrato {
   id: string;
@@ -128,6 +146,7 @@ interface EmbedNotaCredito {
   id: string;
   codigo: number | null;
   documento_externo_ref: string | null;
+  estado?: string | null;
 }
 
 /** Linha crua de conta_movimentos com embeds. */
@@ -192,6 +211,23 @@ export interface FaturacaoRow {
   referencia: string | null;
   sincronizado: boolean;
   primaveraRef: string | null;
+  entidadeId: string | null;
+  /** o documento desta linha foi anulado (fica riscado; continua no histórico). */
+  anulado: boolean;
+  /** nº do documento que esta linha anula (só nos anulamentos). */
+  numeroAnulado: string | null;
+  /** nº da nota de crédito desta linha, também quando a linha é um anulamento. */
+  numeroNotaCredito: string | null;
+  /** motivo registado na nota de crédito ou na anulação. */
+  motivo: string | null;
+}
+
+/** O documento da própria linha está anulado? */
+function documentoAnulado(m: MovimentoRaw, docTipo: DocTipo): boolean {
+  if (docTipo === 'fatura' || docTipo === 'fatura_recibo') return m.cobranca?.estado === 'anulada';
+  if (docTipo === 'nota_credito') return m.notaCredito?.estado === 'anulado';
+  if (docTipo === 'recibo') return m.recibo?.estado === 'anulado';
+  return false;
 }
 
 export function mapMovimentoToRow(
@@ -200,6 +236,7 @@ export function mapMovimentoToRow(
   profilesMap: Record<string, string>
 ): FaturacaoRow {
   const isCredito = m.tipo === 'credito';
+  const docTipo = singleDocTipo(m);
   const valor = Number(m.valor) || 0;
   const numeroDoc =
     // NC tem numeração própria — não herda a ref. da fatura original (mesmo cobranca_id).
@@ -236,12 +273,17 @@ export function mapMovimentoToRow(
     estacaoNome,
     utilizador,
     origem: m.origem,
-    docTipo: singleDocTipo(m),
+    docTipo,
     tipo: m.tipo,
     valor,
     referencia: m.recibo?.referencia ?? null,
     sincronizado: !!m.sincronizado_primavera,
     primaveraRef: m.primavera_ref ?? m.cobranca?.documento_externo_ref ?? null,
+    entidadeId: m.entidade_id ?? null,
+    anulado: documentoAnulado(m, docTipo),
+    numeroAnulado: docTipo.startsWith('anulamento_') && numeroDoc !== '—' ? numeroDoc : null,
+    numeroNotaCredito: m.origem === 'nota_credito' && numeroDoc !== '—' ? numeroDoc : null,
+    motivo: docTipo === 'anulamento_recibo' ? m.recibo?.observacoes || null : null,
   };
 }
 
@@ -346,9 +388,9 @@ export function movimentoSelect(
   return `id, data_movimento, created_at, tipo, valor, origem, descricao, primavera_ref, sincronizado_primavera, contrato_id, cobranca_id, recibo_id, nota_credito_id, entidade_id, created_by,
     entidade:clientes!conta_movimentos_entidade_id_fkey(id, nome, codigo),
     cobranca:contrato_cobrancas!conta_movimentos_cobranca_id_fkey(id, documento_externo_ref, estado, valor_total),
-    recibo:recibos!conta_movimentos_recibo_id_fkey${reciboInner ? '!inner' : ''}(id, codigo, metodo, documento_externo_ref, referencia, data_recibo),
+    recibo:recibos!conta_movimentos_recibo_id_fkey${reciboInner ? '!inner' : ''}(id, codigo, metodo, documento_externo_ref, referencia, data_recibo, estado, observacoes),
     contrato:contratos_renting!conta_movimentos_contrato_id_fkey${contratoInner ? '!inner' : ''}(id, codigo, regime, estacao_entrega_id),
-    notaCredito:notas_credito!conta_movimentos_nota_credito_id_fkey(id, codigo, documento_externo_ref)`;
+    notaCredito:notas_credito!conta_movimentos_nota_credito_id_fkey(id, codigo, documento_externo_ref, estado)`;
 }
 
 // ── Filtros da lista ─────────────────────────────────────────
@@ -358,6 +400,8 @@ export interface FiltrosFaturacao {
   pesquisa?: string;
   /** DocTipo, ou vazio para todos */
   docTipo?: string;
+  /** tipos do separador escolhido, ou vazio para todos */
+  tipos?: readonly DocTipo[];
   /** nome do utilizador, ou vazio para todos */
   utilizador?: string;
   /** método de pagamento (recibos), ou vazio para todos */
@@ -379,6 +423,8 @@ function textoDaLinha(r: FaturacaoRow): string {
       contratoSemZeros,
       r.clienteNome,
       r.descritivo,
+      r.numeroAnulado ?? '',
+      r.numeroNotaCredito ?? '',
       DOC_TIPO_LABEL[r.docTipo],
       valor,
       valor.replace('.', ','),
@@ -386,11 +432,12 @@ function textoDaLinha(r: FaturacaoRow): string {
   );
 }
 
-export function filtrarFaturacao(rows: FaturacaoRow[], f: FiltrosFaturacao): FaturacaoRow[] {
+export function filtrarFaturacao<T extends FaturacaoRow>(rows: T[], f: FiltrosFaturacao): T[] {
   const termos = (f.pesquisa ?? '').split(/\s+/).map(normalizarPesquisa).filter(Boolean);
   // "7 68/48" escrito com espaço também tem de bater no documento inteiro.
   const pesquisaJunta = normalizarPesquisa(f.pesquisa ?? '');
   return rows.filter((r) => {
+    if (f.tipos?.length && !f.tipos.includes(r.docTipo)) return false;
     if (f.docTipo && r.docTipo !== f.docTipo) return false;
     if (f.utilizador && r.utilizador !== f.utilizador) return false;
     if (f.metodo && r.metodoRaw !== f.metodo) return false;
