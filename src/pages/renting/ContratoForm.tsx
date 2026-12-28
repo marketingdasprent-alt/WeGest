@@ -54,6 +54,7 @@ import { HistoricoEdicoesContrato } from '@/components/renting/contratos/Histori
 
 import { usePermissions } from '@/hooks/usePermissions';
 import { usePrecoSemanalTvdeContrato } from '@/hooks/usePrecoSemanalTvdeContrato';
+import { proximaRenovacaoNoFormulario } from '@/lib/renovacaoContrato';
 import { useContratoForm } from './contrato/useContratoForm';
 import { ContratoTabGeral } from './contrato/tabs/ContratoTabGeral';
 import { ContratoTabCoberturas } from './contrato/tabs/ContratoTabCoberturas';
@@ -419,7 +420,7 @@ const ContratoForm = () => {
                       onCriarNovoMotorista={() => setMotoristaDialogOpen(true)}
                       travado={precoTravado}
                       tarifaGravada={contrato?.tarifa_id ?? null}
-                      proximaRenovacaoEm={contrato?.proxima_renovacao_em ?? null}
+                      proximaRenovacaoEm={proximaRenovacaoNoFormulario(contrato, dataInicio)}
                       precoSemanaAcordado={contrato?.preco_semana_acordado ?? null}
                       precoSemanalGravado={precoTravado ? semanalEstado : undefined}
                       precoTarifaTvde={precoTravado ? undefined : precoSemanaTarifaTvde}

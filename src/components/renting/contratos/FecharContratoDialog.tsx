@@ -64,6 +64,7 @@ import {
   AssinaturasHandoverSection,
   type AssinaturasHandoverHandle,
 } from '@/components/assinatura/AssinaturasHandoverSection';
+import { erroDataEntrada } from '@/utils/dataEntradaContrato';
 import { toast } from 'sonner';
 
 const schema = z.object({
@@ -285,7 +286,7 @@ export const FecharContratoDialog: React.FC<FecharContratoDialogProps> = ({
       const { data } = await supabase
         .from('contratos_renting')
         .select(
-          'viatura_id, emissor_id, cliente_id, km_saida, combustivel_saida, cidade_assinatura, kms_incluidos, km_adicional_valor, regime, estado_financeiro'
+          'viatura_id, emissor_id, cliente_id, km_saida, combustivel_saida, cidade_assinatura, kms_incluidos, km_adicional_valor, regime, data_inicio, estado_financeiro'
         )
         .eq('id', contratoId)
         .maybeSingle();
@@ -305,6 +306,7 @@ export const FecharContratoDialog: React.FC<FecharContratoDialogProps> = ({
         kmsIncluidos: null as number | null,
         kmAdicionalValor: null as number | null,
         regime: null as string | null,
+        dataInicio: null as string | null,
         faturado: false,
       };
       if (!data) return empty;
@@ -401,6 +403,7 @@ export const FecharContratoDialog: React.FC<FecharContratoDialogProps> = ({
         kmsIncluidos: data.kms_incluidos ?? null,
         kmAdicionalValor: data.km_adicional_valor ?? null,
         regime: data.regime ?? null,
+        dataInicio: data.data_inicio ?? null,
         faturado: data.estado_financeiro === 'facturado',
       };
     },
@@ -570,6 +573,16 @@ export const FecharContratoDialog: React.FC<FecharContratoDialogProps> = ({
   // rebentava, porque o passo z.string() inicial já não batia certo com um number.
   const onSubmit = async (raw: FormInput) => {
     const values = raw as unknown as FormOutput;
+
+    const erroData = erroDataEntrada(
+      { regime: contexto?.regime, data_inicio: contexto?.dataInicio },
+      values.dataEvento
+    );
+    if (erroData) {
+      form.setError('dataEvento', { message: erroData }, { shouldFocus: true });
+      toast.error(erroData);
+      return;
+    }
 
     // Retorno de viatura com DUA (recolhida ou devolvida): exige confirmar a
     // devolução do documento antes de fechar.

@@ -154,6 +154,18 @@ describe('useFecharContrato — ordem e idempotência', () => {
     expect(chains.calendario_eventos.eq).toHaveBeenCalledWith('id', 'ev-1');
   });
 
+  it('entrada antes da saída: recusa antes de gravar seja o que for', async () => {
+    const { promessa, ordem } = await fechar({
+      ...base,
+      contratos_renting: {
+        data: { regime: 'rent_a_car', data_inicio: '2026-09-29T10:00:00Z', data_fim: null },
+        error: null,
+      },
+    });
+    await expect(promessa).rejects.toThrow('A viatura não pode entrar antes de sair');
+    expect(ordem).toEqual([]);
+  });
+
   it('se a RLS não deixar alterar o evento existente, cria outro com a data escolhida', async () => {
     const { chains } = montarSupabase({
       ...base,
