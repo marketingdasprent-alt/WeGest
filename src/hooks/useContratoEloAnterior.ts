@@ -35,11 +35,17 @@ export function useContratoEloAnterior(contratoId?: string | null) {
 
       const { data: anterior, error: errAnterior } = await supabase
         .from('contratos_renting')
-        .select('matricula, substituido_em, data_inicio')
+        .select('matricula, substituido_em, data_inicio, viaturas(matricula)')
         .eq('id', actual.contrato_anterior_id)
         .maybeSingle();
       if (errAnterior) throw errAnterior;
-      return anterior ?? null;
+      if (!anterior) return null;
+      const viatura = anterior.viaturas as unknown as { matricula: string | null } | null;
+      return {
+        matricula: viatura?.matricula || anterior.matricula,
+        substituido_em: anterior.substituido_em,
+        data_inicio: anterior.data_inicio,
+      };
     },
   });
 }

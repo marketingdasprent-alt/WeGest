@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { CONTRATO_SELECT_COLUMNS, juntarTotais } from '@/hooks/useContratosRenting';
+import { CONTRATO_SELECT_LEITURA, juntarTotais } from '@/hooks/useContratosRenting';
 import { normalizeMatricula } from '@/components/renting/contratos/contratosUtils';
 import {
   padraoMatricula,
   umaVersaoPorContrato,
 } from '@/components/renting/contratos/pesquisaMatricula';
+import { comMatriculaDaFicha, type ContratoComFicha } from '@/utils/matriculaContrato';
 import type { ContratoRenting } from '@/types/contratoRenting';
 
 type Pessoa = { nome: string | null; nif: string | null } | null;
@@ -50,7 +51,7 @@ export function useContratosPorMatricula(termo: string | null) {
       const { data, error } = await supabase
         .from('contratos_renting')
         .select(
-          `${CONTRATO_SELECT_COLUMNS}, contrato_condutores(is_principal, motoristas_ativos(nome, nif), clientes(nome, nif))`
+          `${CONTRATO_SELECT_LEITURA}, contrato_condutores(is_principal, motoristas_ativos(nome, nif), clientes(nome, nif))`
         )
         .is('deleted_at', null)
         .or(condicoes.join(','))
@@ -58,7 +59,7 @@ export function useContratosPorMatricula(termo: string | null) {
       if (error) throw error;
 
       const versoes = (
-        (data ?? []) as unknown as (ContratoRenting & {
+        (data ?? []) as unknown as (ContratoComFicha & {
           contrato_condutores: CondutorEmbebido[] | null;
         })[]
       ).filter((c) => contemTermo(c.matricula) || (!!c.viatura_id && viaturaIds.has(c.viatura_id)));
@@ -66,7 +67,11 @@ export function useContratosPorMatricula(termo: string | null) {
       const contratos = umaVersaoPorContrato(versoes).map(({ contrato_condutores, ...c }) => {
         const principal = (contrato_condutores ?? []).find((x) => x.is_principal);
         const pessoa = principal?.motoristas_ativos ?? principal?.clientes ?? null;
-        return { ...c, condutorNome: pessoa?.nome ?? null, condutorNif: pessoa?.nif ?? null };
+        return {
+          ...comMatriculaDaFicha(c),
+          condutorNome: pessoa?.nome ?? null,
+          condutorNif: pessoa?.nif ?? null,
+        };
       });
       return juntarTotais(contratos);
     },
