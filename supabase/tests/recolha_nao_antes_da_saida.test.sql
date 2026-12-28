@@ -6,11 +6,12 @@
 --   (2) recolha no próprio minuto ou depois passa;
 --   (3) um evento antigo com data impossível continua editável noutros campos,
 --       mesmo que o ecrã regrave a hora sem segundos;
---   (4) num contrato fechado, a saída não passa para depois da entrada.
+--   (4) num contrato fechado, a saída não passa para depois da entrada;
+--   (5) num TVDE em aberto, o início fica sempre antes da próxima renovação.
 -- ============================================================
 
 begin;
-select plan(12);
+select plan(18);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000007a00ff', 'gestor@recolha-saida.pt');
@@ -119,6 +120,75 @@ select ok(
   not has_function_privilege('anon', 'public.fn_recolha_nao_antes_da_saida()', 'execute')
   and not has_function_privilege('anon', 'public.fn_saida_nao_depois_da_recolha()', 'execute'),
   'as funções não ficam expostas a anon');
+
+-- (5) TVDE em aberto: o caso do ticket (#1005).
+insert into public.user_organizacoes (user_id, org_id, is_admin) values
+  ('00000000-0000-0000-0000-0000007a00ff', '00000000-0000-0000-0000-0000007a0000', true)
+  on conflict do nothing;
+insert into public.viaturas (id, org_id, matricula, marca_id, modelo_id)
+select ('00000000-0000-0000-0000-0000007a0e1' || n)::uuid, '00000000-0000-0000-0000-0000007a0000',
+       'RS-1' || n || '-AA', '00000000-0000-0000-0000-0000007a0aa1', '00000000-0000-0000-0000-0000007a0ab1'
+  from generate_series(1, 3) n;
+insert into public.reservas (id, org_id, codigo, data_inicio, viatura_id, cliente_id, estado)
+select ('00000000-0000-0000-0000-0000007a0f1' || n)::uuid, '00000000-0000-0000-0000-0000007a0000',
+       991710 + n, '2026-10-18 09:39:40+00', ('00000000-0000-0000-0000-0000007a0e1' || n)::uuid,
+       '00000000-0000-0000-0000-0000007a0c01', 'concluida'
+  from generate_series(1, 3) n;
+-- 1: em curso; 2: por entregar; 3: em curso, para trocar de viatura.
+insert into public.contratos_renting
+  (id, org_id, codigo, reserva_id, cliente_id, viatura_id, matricula, data_inicio,
+   proxima_renovacao_em, estado_operacional, estado_financeiro, regime, is_longa_duracao,
+   renovacao_opcao, created_by)
+select ('00000000-0000-0000-0000-0000007a0b1' || n)::uuid, '00000000-0000-0000-0000-0000007a0000',
+       991710 + n, ('00000000-0000-0000-0000-0000007a0f1' || n)::uuid,
+       '00000000-0000-0000-0000-0000007a0c01', ('00000000-0000-0000-0000-0000007a0e1' || n)::uuid,
+       'RS-1' || n || '-AA', '2026-10-18 09:39:40+00', '2026-11-18 10:39:40+00',
+       (case n when 2 then 'agendado' else 'em_curso' end)::public.contrato_estado_operacional_enum,
+       'pendente', 'tvde', true, 'mesmo_dia_cada_mes', '00000000-0000-0000-0000-0000007a00ff'
+  from generate_series(1, 3) n;
+
+select throws_ok(
+  $$update public.contratos_renting set data_inicio = '2026-12-10 12:00+00'
+     where id = '00000000-0000-0000-0000-0000007a0b11'$$,
+  '23514', 'A saída tem de ser antes da próxima renovação (18/11/2026 10:39).',
+  'TVDE em curso: início depois da próxima renovação é recusado');
+select lives_ok(
+  $$update public.contratos_renting set data_inicio = '2026-10-20 12:00+00'
+     where id = '00000000-0000-0000-0000-0000007a0b11'$$,
+  'TVDE em curso: corrigir o início para uma data possível passa');
+
+update public.contratos_renting set data_inicio = '2026-12-10 12:00+00'
+ where id = '00000000-0000-0000-0000-0000007a0b12';
+select is(
+  (select proxima_renovacao_em from public.contratos_renting
+    where id = '00000000-0000-0000-0000-0000007a0b12'),
+  '2027-01-10 12:00+00'::timestamptz,
+  'TVDE por entregar: adiar o início recalcula a próxima renovação');
+
+alter table public.contratos_renting disable trigger trg_b_tvde_inicio_antes_da_renovacao;
+update public.contratos_renting set data_inicio = '2026-12-10 12:00:25+00'
+ where id = '00000000-0000-0000-0000-0000007a0b11';
+alter table public.contratos_renting enable trigger trg_b_tvde_inicio_antes_da_renovacao;
+select lives_ok(
+  $$update public.contratos_renting set observacoes = 'nota', data_inicio = '2026-12-10 12:00+00'
+     where id = '00000000-0000-0000-0000-0000007a0b11'$$,
+  'TVDE antigo já com datas impossíveis continua editável');
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000007a00ff', true);
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000007a00ff","role":"authenticated"}', true);
+create temp table trocado on commit drop as
+  select public.criar_versao_contrato_renting('00000000-0000-0000-0000-0000007a0b13', 'Avaria',
+           '2026-12-10 12:00+00'::timestamptz, null::uuid) as id;
+select is(
+  (select c.proxima_renovacao_em from public.contratos_renting c join trocado t on t.id = c.id),
+  '2026-12-18 10:39:40+00'::timestamptz,
+  'trocar a viatura com a renovação em atraso avança a próxima renovação no ciclo');
+
+select ok(
+  not has_function_privilege('anon', 'public.fn_tvde_inicio_antes_da_renovacao()', 'execute')
+  and not has_function_privilege('authenticated', 'public.fn_tvde_inicio_antes_da_renovacao()', 'execute'),
+  'a função do TVDE não fica exposta');
 
 select * from finish();
 rollback;

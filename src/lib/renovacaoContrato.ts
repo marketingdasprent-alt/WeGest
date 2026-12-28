@@ -29,7 +29,7 @@ export function proximaDataRenovacao(
 ): Date {
   const d = new Date(dataInicio);
   if (opcao === 'mesmo_dia_cada_mes') {
-    return new Date(d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes());
+    return somarMeses(d, 1);
   }
   if (opcao === 'primeiro_dia_mes') {
     return new Date(d.getFullYear(), d.getMonth() + 1, 1, 0, 0, 0);
@@ -167,6 +167,50 @@ export function proximaRenovacaoTvde(c: CicloRenovacaoInput, agora: Date = new D
   const ancora = ancoraRenovacao(c);
   const depoisDe = agora.getTime() > ancora.getTime() ? agora : ancora;
   return proximaRenovacaoNoCiclo(ancora, c.renovacao_opcao, c.renovacao_intervalo_dias, depoisDe);
+}
+
+type InicioMexidoInput = Pick<
+  ContratoRenting,
+  'regime' | 'is_longa_duracao' | 'estado_operacional' | 'data_inicio' | 'proxima_renovacao_em'
+>;
+
+// Ao minuto, a precisão do campo no ecrã: regravar a mesma hora não conta como
+// mexer, senão contratos antigos com datas impossíveis deixavam de se editar.
+function inicioPassaDaRenovacao(c: InicioMexidoInput, novoInicio: string): boolean {
+  if (c.regime !== 'tvde' || !c.is_longa_duracao || !c.proxima_renovacao_em) return false;
+  const minuto = (d: string) => Math.floor(new Date(d).getTime() / 60_000);
+  const novo = minuto(novoInicio);
+  return novo !== minuto(c.data_inicio) && novo >= minuto(c.proxima_renovacao_em);
+}
+
+/** Espelha `fn_tvde_inicio_antes_da_renovacao`: num TVDE em curso a saída não
+ *  passa para depois da próxima renovação. */
+export function erroInicioDepoisDaRenovacao(
+  c: InicioMexidoInput,
+  novoInicio: string,
+  novoEstado: string
+): string | null {
+  if (c.estado_operacional === 'agendado' || novoEstado !== 'em_curso') return null;
+  if (!inicioPassaDaRenovacao(c, novoInicio)) return null;
+  const prazo = new Date(c.proxima_renovacao_em!).toLocaleString('pt-PT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `A saída tem de ser antes da próxima renovação (${prazo.replace(',', '')}).`;
+}
+
+/** Próxima renovação a mostrar no formulário. Um contrato ainda por entregar
+ *  pode ser adiado: `null` = recalcula-se a partir do novo início, como a BD. */
+export function proximaRenovacaoNoFormulario(
+  c: InicioMexidoInput | null | undefined,
+  novoInicio: string
+): string | null {
+  if (!c?.proxima_renovacao_em) return null;
+  if (c.estado_operacional === 'agendado' && inicioPassaDaRenovacao(c, novoInicio)) return null;
+  return c.proxima_renovacao_em;
 }
 
 export function contratoRenovavel(c: ContratoRenovavelInput): boolean {

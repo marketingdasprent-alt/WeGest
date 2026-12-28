@@ -8,6 +8,8 @@ import {
   proximaDataRenovacao,
   contratosExpiradosSemRenovacao,
   contratosTerminamHoje,
+  erroInicioDepoisDaRenovacao,
+  proximaRenovacaoNoFormulario,
   type ContratoRenovavelInput,
 } from './renovacaoContrato';
 
@@ -26,6 +28,12 @@ const base: ContratoRenovavelInput = {
 const iso = (s: string) => `${s}T10:00:00Z`;
 
 describe('proximaDataRenovacao', () => {
+  it('num início a 31, fica no último dia do mês seguinte, como a BD', () => {
+    expect(proximaDataRenovacao('2027-01-31T10:00', 'mesmo_dia_cada_mes', null)).toEqual(
+      new Date(2027, 1, 28, 10, 0)
+    );
+  });
+
   it('intervalo_dias soma N dias', () => {
     expect(proximaDataRenovacao(iso('2026-01-15'), 'intervalo_dias', 30).getUTCDate()).toBe(14);
     expect(proximaDataRenovacao(iso('2026-01-15'), 'intervalo_dias', 30).getUTCMonth()).toBe(1); // Fev
@@ -370,5 +378,54 @@ describe('contratosTerminamHoje', () => {
 
   it('lista vazia devolve lista vazia', () => {
     expect(contratosTerminamHoje([], hoje)).toEqual([]);
+  });
+});
+
+describe('início de um TVDE contra a próxima renovação (ticket #7)', () => {
+  const tvde = {
+    regime: 'tvde' as const,
+    is_longa_duracao: true,
+    estado_operacional: 'em_curso' as const,
+    data_inicio: '2026-10-18T10:39:40',
+    proxima_renovacao_em: '2026-11-18T10:39:40',
+  };
+
+  it('em curso: recusa um início depois da próxima renovação', () => {
+    expect(erroInicioDepoisDaRenovacao(tvde, '2026-12-10T12:00', 'em_curso')).toBe(
+      'A saída tem de ser antes da próxima renovação (18/11/2026 10:39).'
+    );
+  });
+
+  it('em curso: recusa no próprio minuto e aceita no minuto anterior', () => {
+    expect(erroInicioDepoisDaRenovacao(tvde, '2026-11-18T10:39', 'em_curso')).not.toBeNull();
+    expect(erroInicioDepoisDaRenovacao(tvde, '2026-11-18T10:38', 'em_curso')).toBeNull();
+  });
+
+  it('contrato antigo já impossível continua editável se o início não mudar', () => {
+    const antigo = { ...tvde, data_inicio: '2026-12-10T12:00:25' };
+    expect(erroInicioDepoisDaRenovacao(antigo, '2026-12-10T12:00', 'em_curso')).toBeNull();
+    expect(erroInicioDepoisDaRenovacao(antigo, '2026-10-10T12:00', 'em_curso')).toBeNull();
+    expect(erroInicioDepoisDaRenovacao(antigo, '2026-12-11T12:00', 'em_curso')).not.toBeNull();
+  });
+
+  it('não se aplica a contratos fechados, rent-a-car ou sem longa duração', () => {
+    const novo = '2026-12-10T12:00';
+    expect(erroInicioDepoisDaRenovacao(tvde, novo, 'fechado')).toBeNull();
+    expect(
+      erroInicioDepoisDaRenovacao({ ...tvde, regime: 'rent_a_car' }, novo, 'em_curso')
+    ).toBeNull();
+    expect(
+      erroInicioDepoisDaRenovacao({ ...tvde, is_longa_duracao: false }, novo, 'em_curso')
+    ).toBeNull();
+  });
+
+  it('por entregar: pode adiar-se e a próxima renovação recalcula-se', () => {
+    const agendado = { ...tvde, estado_operacional: 'agendado' as const };
+    expect(erroInicioDepoisDaRenovacao(agendado, '2026-12-10T12:00', 'agendado')).toBeNull();
+    expect(proximaRenovacaoNoFormulario(agendado, '2026-12-10T12:00')).toBeNull();
+    expect(proximaRenovacaoNoFormulario(agendado, '2026-10-20T12:00')).toBe(
+      tvde.proxima_renovacao_em
+    );
+    expect(proximaRenovacaoNoFormulario(tvde, '2026-12-10T12:00')).toBe(tvde.proxima_renovacao_em);
   });
 });

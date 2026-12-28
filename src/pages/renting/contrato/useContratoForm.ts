@@ -52,6 +52,7 @@ import { ehRegimeTvde, precoSemanalTvde } from '@shared/precoAluguer';
 import { pedidoNaAbertura } from './pedidoNaAbertura';
 
 import { fillEmptyFormFields } from '@/lib/fillEmptyFormFields';
+import { erroInicioDepoisDaRenovacao } from '@/lib/renovacaoContrato';
 import { motivoTvdeSemPreco, tarifaCobreModelo } from '@/utils/precoContratoTvde';
 
 import type {
@@ -1066,6 +1067,18 @@ export function useContratoForm(): UseContratoFormReturn {
       const alteracoes = detectarAlteracoesMateriais(values);
       if (alteracoes.length > 0) {
         setNovaVersaoCtx({ alteracoes, valores: values });
+        return;
+      }
+
+      const erroInicio = erroInicioDepoisDaRenovacao(
+        contrato,
+        values.data_inicio,
+        values.estado_operacional
+      );
+      if (erroInicio) {
+        setActiveTab('geral');
+        form.setError('data_inicio', { message: erroInicio });
+        toast({ title: 'Datas impossíveis', description: erroInicio, variant: 'destructive' });
         return;
       }
     }
