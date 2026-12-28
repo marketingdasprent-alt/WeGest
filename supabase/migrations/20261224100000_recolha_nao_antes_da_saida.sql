@@ -115,6 +115,11 @@ BEGIN
   END IF;
 
   IF TG_OP = 'INSERT' THEN
+    -- Reparações corridas pelo dono da base (reabrir_tvde_parado e afins)
+    -- mantêm de propósito o prazo em atraso.
+    IF auth.uid() IS NULL THEN
+      RETURN NEW;
+    END IF;
     NEW.proxima_renovacao_em := public.proxima_renovacao_no_ciclo(
       NEW.proxima_renovacao_em, NEW.renovacao_opcao::text, NEW.renovacao_intervalo_dias,
       date_trunc('minute', NEW.data_inicio) + interval '59.999999 seconds');
