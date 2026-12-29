@@ -270,3 +270,91 @@ describe('NotaCreditoDialog — teto pelo total do documento no fornecedor', () 
     );
   });
 });
+
+describe('NotaCreditoDialog — cêntimos de arredondamento', () => {
+  const cobrancaCentimo: NotaCreditoCobranca = { ...cobranca, valor_total: 138.25 };
+  const fiscal = (total: number) => ({
+    suportado: true as const,
+    totalProvider: total,
+    totalWegest: 138.25,
+    ncsEmitidas: 0,
+    saldoCreditavel: total,
+    voided: false,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    carregarCliente.mockResolvedValue({ nome: 'Cliente Um' });
+    insertMock.mockReturnValue({
+      select: () => ({
+        single: () => Promise.resolve({ data: { id: 'nc-1', codigo: 7 }, error: null }),
+      }),
+    });
+    emitirMock.mockResolvedValue({ success: true, provider: { FullDocNumber: 'NC 7/1' } });
+  });
+
+  it('emite pelo total da KeyInvoice e lança na conta-corrente o da cobrança', async () => {
+    consultarMock.mockResolvedValue(fiscal(138.26));
+    renderDialog(cobrancaCentimo);
+
+    await waitFor(() => expect(campoValor().value).toBe('138.26'));
+    const nota = screen.getByText(/A diferença é de arredondamento/).textContent ?? '';
+    expect(nota).toMatch(/sai com .*138,26.*ficam .*138,25/);
+    expect(campoValor()).toHaveAccessibleDescription(/138,25/);
+    fireEvent.click(botaoEmitir());
+
+    await waitFor(() => expect(emitirMock).toHaveBeenCalledTimes(1));
+    expect(insertMock).toHaveBeenCalledWith(expect.objectContaining({ valor: 138.25 }));
+    const [item] = emitirMock.mock.calls[0][0].itens;
+    expect(Math.round(item.preco_unitario * 1.23 * 100) / 100).toBe(138.26);
+  });
+
+  it('quem escreve o total da cobrança fecha também a fatura na KeyInvoice', async () => {
+    consultarMock.mockResolvedValue(fiscal(138.27));
+    renderDialog(cobrancaCentimo);
+
+    await waitFor(() => expect(campoValor().value).toBe('138.27'));
+    fireEvent.change(campoValor(), { target: { value: '138.25' } });
+    fireEvent.click(botaoEmitir());
+
+    await waitFor(() => expect(emitirMock).toHaveBeenCalledTimes(1));
+    expect(insertMock).toHaveBeenCalledWith(expect.objectContaining({ valor: 138.25 }));
+    const [item] = emitirMock.mock.calls[0][0].itens;
+    expect(Math.round(item.preco_unitario * 1.23 * 100) / 100).toBe(138.27);
+  });
+
+  it('crédito parcial sai com o valor escrito, dos dois lados', async () => {
+    consultarMock.mockResolvedValue(fiscal(138.26));
+    renderDialog(cobrancaCentimo);
+
+    await waitFor(() => expect(campoValor().value).toBe('138.26'));
+    fireEvent.change(campoValor(), { target: { value: '50' } });
+    expect(screen.queryByText(/A diferença é de arredondamento/)).not.toBeInTheDocument();
+    fireEvent.click(botaoEmitir());
+
+    await waitFor(() => expect(emitirMock).toHaveBeenCalledTimes(1));
+    expect(insertMock).toHaveBeenCalledWith(expect.objectContaining({ valor: 50 }));
+    expect(emitirMock.mock.calls[0][0].itens[0].preco_unitario).toBe(40.65);
+  });
+
+  it('diferença grande a mais na KeyInvoice: o teto continua a ser a cobrança', async () => {
+    consultarMock.mockResolvedValue(fiscal(200));
+    renderDialog(cobrancaCentimo);
+
+    await waitFor(() => expect(campoValor().value).toBe('138.25'));
+    expect(screen.queryByText(/A diferença é de arredondamento/)).not.toBeInTheDocument();
+  });
+
+  it('se o cêntimo desaparece na reconsulta, não grava nada', async () => {
+    consultarMock.mockResolvedValue(fiscal(138.25)).mockResolvedValueOnce(fiscal(138.26));
+    renderDialog(cobrancaCentimo);
+
+    await waitFor(() => expect(campoValor().value).toBe('138.26'));
+    fireEvent.click(botaoEmitir());
+
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalled());
+    expect(toastMock.error.mock.calls[0][0]).toContain('mudou para');
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(emitirMock).not.toHaveBeenCalled();
+  });
+});
