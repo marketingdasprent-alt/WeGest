@@ -28,6 +28,7 @@ import { useOrgDefinicoes } from '@/hooks/useOrgDefinicoes';
 import { useDocumentoFiscal } from '@/hooks/useDocumentoFiscal';
 import { faturacaoProviderLabel } from '@/lib/faturacaoProviders';
 import { semCodigo } from '@/types/codigoPorOrg';
+import { baseParaTotal, creditoContaCorrente, tetoNotaCredito } from '@/lib/notaCreditoValores';
 
 /** Cobrança/fatura-alvo da nota de crédito. */
 export interface NotaCreditoCobranca {
@@ -78,15 +79,12 @@ export function NotaCreditoDialog({
 
   const totalCobranca = round2(cobranca?.valor_total ?? 0);
   const saldoWegest = round2(Math.max(0, totalCobranca - jaCreditado));
-  // O documento fiscal pode valer menos que a cobrança (26 FT da Sul, 10/2026): o teto é o menor.
   const fiscalRef = cobranca?.documento_externo_ref ?? null;
   const fiscalQuery = useDocumentoFiscal(fiscalRef, cobranca?.id, orgId, open);
   const fiscal = fiscalQuery.data?.suportado ? fiscalQuery.data : null;
   const aConsultar = !!fiscalRef && open && fiscalQuery.isFetching;
   const consultaFalhou = !!fiscalRef && !aConsultar && fiscalQuery.isError;
-  const saldoDisponivel = fiscal
-    ? round2(Math.min(saldoWegest, fiscal.saldoCreditavel))
-    : saldoWegest;
+  const saldoDisponivel = tetoNotaCredito(saldoWegest, fiscal?.saldoCreditavel ?? null);
   const naoConfirmado = !!fiscalRef && !aConsultar && fiscalQuery.data?.suportado === false;
   const taxaIva = cobranca?.taxa_iva ?? 23;
   const docOriginal =
@@ -113,8 +111,13 @@ export function NotaCreditoDialog({
   }, [open, cobranca?.id, aConsultar]);
 
   const valorNum = round2(parseFloat(valor.replace(',', '.')) || 0);
-  const saldoRestante = round2(saldoDisponivel - valorNum);
   const excede = valorNum > saldoDisponivel + 0.005;
+  // Quem credita a cobrança toda fecha também a fatura no fornecedor, com os cêntimos dela.
+  const valorDocumento =
+    !excede && saldoWegest > 0 && valorNum >= saldoWegest ? saldoDisponivel : valorNum;
+  const saldoRestante = round2(saldoDisponivel - valorDocumento);
+  // O que entra na conta-corrente; difere do documento só em cêntimos de arredondamento.
+  const valorConta = creditoContaCorrente(valorNum, saldoWegest);
   const creditaTudo = valorNum > 0 && !excede && saldoRestante <= 0.005;
 
   const erro = useMemo(() => {
@@ -168,12 +171,12 @@ export function NotaCreditoDialog({
         });
         if (fresco.suportado) {
           qc.invalidateQueries({ queryKey: ['documento-fiscal'] });
-          const maximo = round2(Math.min(saldoWegest, fresco.saldoCreditavel));
+          const maximo = tetoNotaCredito(saldoWegest, fresco.saldoCreditavel);
           if (fresco.voided) {
             toast.error(`A fatura está anulada ${naOrigem}. Nada foi gravado.`);
             return;
           }
-          if (valorNum > maximo + 0.005) {
+          if (valorDocumento > maximo + 0.005) {
             toast.error(
               `O saldo por creditar mudou para ${formatCurrency(maximo)}. Nada foi gravado: ajuste o valor.`
             );
@@ -197,7 +200,7 @@ export function NotaCreditoDialog({
             org_id: orgId,
             cobranca_id: cobranca.id,
             entidade_id: cobranca.destinatario_id,
-            valor: valorNum,
+            valor: valorConta,
             motivo: motivo.trim(),
             data_nota: hojeISO(),
             estado: 'ativo',
@@ -220,8 +223,7 @@ export function NotaCreditoDialog({
         qc.invalidateQueries({ queryKey: ['reserva-notas-credito'] });
       }
 
-      const base = round2(valorNum / (1 + taxaIva / 100));
-      const iva = round2(valorNum - base);
+      const base = baseParaTotal(valorDocumento, taxaIva);
 
       // ── Fase 2 — emitir a NC no provider se a fatura original também o for ─
       let emitiuFiscal = false;
@@ -268,7 +270,7 @@ export function NotaCreditoDialog({
           }
 
           toast.success(
-            `Nota de crédito ${res.provider?.FullDocNumber ?? numero} emitida no ${providerLabel} (${formatCurrency(valorNum)}).`
+            `Nota de crédito ${res.provider?.FullDocNumber ?? numero} emitida no ${providerLabel} (${formatCurrency(valorDocumento)}).`
           );
           if (res.localGravado === false) {
             toast.error(
@@ -295,7 +297,7 @@ export function NotaCreditoDialog({
       // Se a falha já foi avisada com a classe certa, o texto fixo abaixo mandava reemitir às cegas.
       if (!emitiuFiscal && !falhaAvisada) {
         toast.warning(
-          `Crédito de ${formatCurrency(valorNum)} registado na conta-corrente, mas a nota de crédito ` +
+          `Crédito de ${formatCurrency(valorConta)} registado na conta-corrente, mas a nota de crédito ` +
             'NÃO foi emitida. Reemita-a na lista de documentos — até lá não existe documento para o cliente.'
         );
       }
@@ -363,8 +365,14 @@ export function NotaCreditoDialog({
           )}
 
           <div className="space-y-1.5">
-            <Label className="text-xs">Valor a creditar</Label>
+            <Label htmlFor="nc-valor" className="text-xs">
+              Valor a creditar
+            </Label>
             <Input
+              id="nc-valor"
+              aria-describedby={
+                !excede && valorConta < valorDocumento ? 'nc-valor-nota' : undefined
+              }
               type="number"
               min="0"
               step="0.01"
@@ -384,6 +392,12 @@ export function NotaCreditoDialog({
             ) : (
               <p className="text-[11px] text-muted-foreground">
                 Máximo {formatCurrency(saldoDisponivel)} (IVA {taxaIva}% incluído).
+              </p>
+            )}
+            {!excede && valorConta < valorDocumento && (
+              <p id="nc-valor-nota" className="text-[11px] text-muted-foreground">
+                O documento sai com {formatCurrency(valorDocumento)} e na conta-corrente ficam{' '}
+                {formatCurrency(valorConta)}. A diferença é de arredondamento.
               </p>
             )}
           </div>
