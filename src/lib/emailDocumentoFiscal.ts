@@ -48,6 +48,9 @@ export async function enviarDocumentoFiscalEmail({
   }
   if (data && data.success === false) throw new Error(data.error || 'Falha ao enviar o documento');
 
+  // A Nota de Débito vive dentro da NC que anulou: marcar a linha diria que a NC foi enviada.
+  if (invoice.tipo === 'ND') return;
+
   await supabase
     .from('invoices')
     .update({ enviado_em: new Date().toISOString() })

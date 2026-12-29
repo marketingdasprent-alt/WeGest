@@ -1,245 +1,188 @@
-import { useMemo } from 'react';
-import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatCurrency, formatDateTime } from '@/utils/formatters';
+import { SortableTableHead } from '@/components/ui/sortable-table-head';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { cn } from '@/lib/utils';
-import { SortableTableHead, toggleSort } from '@/components/ui/sortable-table-head';
-import { DOC_TIPO_LABEL, DOC_TIPO_CLASS, type FaturacaoRow } from './faturacao';
-import { useEstadoPersistido } from '@/hooks/useEstadoPersistido';
+import { formatCurrency } from '@/utils/formatters';
+import { BotoesPdf } from './faturacao/BotoesPdf';
+import { CelulaCliente, CelulaData, CelulaRelacao } from './faturacao/CelulasFaturacao';
+import { DocTipoBadge } from './faturacao/DocTipoBadge';
+import type { LinhaFaturacao, Relacao } from './faturacao/documentosFiscais';
+import type { SentidoOrdem } from './faturacao/separadores';
 
 interface FaturacaoTabelaProps {
-  rows: FaturacaoRow[];
+  rows: LinhaFaturacao[];
   loading?: boolean;
-  pageSize?: number;
-  onRowClick?: (row: FaturacaoRow) => void;
+  sortField: string;
+  sortDir: SentidoOrdem;
+  onSort: (campo: string) => void;
+  onAbrir: (linha: LinhaFaturacao) => void;
+  onAbrirRelacao: (relacao: Relacao, linha: LinhaFaturacao) => void;
 }
 
-const COLS = 10;
+interface Coluna {
+  /** Sem campo, a coluna não se ordena. */
+  campo?: string;
+  titulo: string;
+  align?: 'right';
+}
+
+const SEM_VALOR = <span className="font-normal text-muted-foreground">—</span>;
+
+const COLUNAS: Coluna[] = [
+  { campo: 'id', titulo: 'Documento' },
+  { campo: 'clienteNome', titulo: 'Cliente' },
+  { titulo: 'Relacionado com' },
+  { campo: 'credito', titulo: 'Crédito', align: 'right' },
+  { campo: 'debito', titulo: 'Débito', align: 'right' },
+  { campo: 'estacaoNome', titulo: 'Estação' },
+  { campo: 'utilizador', titulo: 'Utilizador' },
+  { campo: 'createdAt', titulo: 'Data' },
+  { titulo: 'PDF', align: 'right' },
+];
 
 export function FaturacaoTabela({
   rows,
   loading,
-  pageSize = 50,
-  onRowClick,
+  sortField,
+  sortDir,
+  onSort,
+  onAbrir,
+  onAbrirRelacao,
 }: FaturacaoTabelaProps) {
-  const [sortField, setSortField] = useEstadoPersistido('faturacao.ordem', 'createdAt', {
-    armazenamento: 'local',
-  });
-  const [sortDir, setSortDir] = useEstadoPersistido<'asc' | 'desc'>('faturacao.sentido', 'desc', {
-    armazenamento: 'local',
-  });
-  const handleSort = (f: string) => toggleSort(f, { sortField, sortDir }, setSortField, setSortDir);
-
-  const sortedRows = useMemo(() => {
-    const list = [...rows];
-    list.sort((a, b) => {
-      let va: string | number = '';
-      let vb: string | number = '';
-      if (sortField === 'id') {
-        va = a.numeroDoc !== '—' ? a.numeroDoc : a.id;
-        vb = b.numeroDoc !== '—' ? b.numeroDoc : b.id;
-      } else if (sortField === 'contratoLabel') {
-        va = a.contratoLabel || '';
-        vb = b.contratoLabel || '';
-      } else if (sortField === 'clienteNome') {
-        va = a.clienteNome || '';
-        vb = b.clienteNome || '';
-      } else if (sortField === 'credito') {
-        va = a.credito ?? 0;
-        vb = b.credito ?? 0;
-      } else if (sortField === 'debito') {
-        va = a.debito ?? 0;
-        vb = b.debito ?? 0;
-      } else if (sortField === 'descritivo') {
-        va = a.descritivo || '';
-        vb = b.descritivo || '';
-      } else if (sortField === 'metodoLabel') {
-        va = a.metodoLabel || '';
-        vb = b.metodoLabel || '';
-      } else if (sortField === 'estacaoNome') {
-        va = a.estacaoNome || '';
-        vb = b.estacaoNome || '';
-      } else if (sortField === 'utilizador') {
-        va = a.utilizador || '';
-        vb = b.utilizador || '';
-      } else if (sortField === 'createdAt') {
-        va = a.createdAt || '';
-        vb = b.createdAt || '';
-      }
-      if (va < vb) return sortDir === 'asc' ? -1 : 1;
-      if (va > vb) return sortDir === 'asc' ? 1 : -1;
-      return 0;
-    });
-    return list;
-  }, [rows, sortField, sortDir]);
-
   return (
-    <div className="rounded-md border overflow-x-auto">
+    <div className="overflow-x-auto rounded-md border">
       <Table>
         <TableHeader>
           <TableRow>
-            <SortableTableHead
-              field="id"
-              sortField={sortField}
-              sortDir={sortDir}
-              onSort={handleSort}
-              className="whitespace-nowrap"
-            >
-              ID
-            </SortableTableHead>
-            <SortableTableHead
-              field="contratoLabel"
-              sortField={sortField}
-              sortDir={sortDir}
-              onSort={handleSort}
-              className="whitespace-nowrap"
-            >
-              Contrato
-            </SortableTableHead>
-            <SortableTableHead
-              field="clienteNome"
-              sortField={sortField}
-              sortDir={sortDir}
-              onSort={handleSort}
-              className="whitespace-nowrap"
-            >
-              Cliente
-            </SortableTableHead>
-            <SortableTableHead
-              field="credito"
-              sortField={sortField}
-              sortDir={sortDir}
-              onSort={handleSort}
-              align="right"
-              className="whitespace-nowrap"
-            >
-              Crédito
-            </SortableTableHead>
-            <SortableTableHead
-              field="debito"
-              sortField={sortField}
-              sortDir={sortDir}
-              onSort={handleSort}
-              align="right"
-              className="whitespace-nowrap"
-            >
-              Débito
-            </SortableTableHead>
-            <SortableTableHead
-              field="descritivo"
-              sortField={sortField}
-              sortDir={sortDir}
-              onSort={handleSort}
-              className="whitespace-nowrap"
-            >
-              Descritivo
-            </SortableTableHead>
-            <SortableTableHead
-              field="metodoLabel"
-              sortField={sortField}
-              sortDir={sortDir}
-              onSort={handleSort}
-              className="whitespace-nowrap"
-            >
-              Método Pagamento
-            </SortableTableHead>
-            <SortableTableHead
-              field="estacaoNome"
-              sortField={sortField}
-              sortDir={sortDir}
-              onSort={handleSort}
-              className="whitespace-nowrap"
-            >
-              Estação
-            </SortableTableHead>
-            <SortableTableHead
-              field="utilizador"
-              sortField={sortField}
-              sortDir={sortDir}
-              onSort={handleSort}
-              className="whitespace-nowrap"
-            >
-              Utilizador
-            </SortableTableHead>
-            <SortableTableHead
-              field="createdAt"
-              sortField={sortField}
-              sortDir={sortDir}
-              onSort={handleSort}
-              className="whitespace-nowrap"
-            >
-              Data
-            </SortableTableHead>
+            {COLUNAS.map((c) =>
+              c.campo ? (
+                <SortableTableHead
+                  key={c.titulo}
+                  field={c.campo}
+                  sortField={sortField}
+                  sortDir={sortDir}
+                  onSort={onSort}
+                  align={c.align}
+                  className="whitespace-nowrap"
+                >
+                  {c.titulo}
+                </SortableTableHead>
+              ) : (
+                <TableHead
+                  key={c.titulo}
+                  className={cn('whitespace-nowrap text-xs', c.align === 'right' && 'text-right')}
+                >
+                  {c.titulo}
+                </TableHead>
+              )
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
           {loading ? (
-            Array.from({ length: Math.min(pageSize, 8) }).map((_, i) => (
-              <TableRow key={`sk-${i}`}>
-                {Array.from({ length: COLS }).map((__, j) => (
-                  <TableCell key={j}>
-                    <Skeleton className="h-4 w-full min-w-[40px]" />
+            Array.from({ length: 8 }).map((_, i) => (
+              <TableRow key={i}>
+                {COLUNAS.map((c) => (
+                  <TableCell key={c.titulo}>
+                    <Skeleton className="h-9 w-full min-w-[40px]" />
                   </TableCell>
                 ))}
               </TableRow>
             ))
           ) : rows.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={COLS} className="h-32 text-center text-muted-foreground">
+              <TableCell
+                colSpan={COLUNAS.length}
+                className="h-32 text-center text-muted-foreground"
+              >
                 Sem faturação registada para os filtros selecionados.
               </TableCell>
             </TableRow>
           ) : (
-            sortedRows.map((r) => {
-              const idLabel = r.numeroDoc !== '—' ? r.numeroDoc : r.id.slice(0, 8).toUpperCase();
-              return (
-                <TableRow
-                  key={r.id}
-                  onClick={() => onRowClick?.(r)}
-                  className={onRowClick ? 'cursor-pointer' : undefined}
-                >
-                  <TableCell className="font-mono text-xs whitespace-nowrap">{idLabel}</TableCell>
-                  <TableCell className="whitespace-nowrap">{r.contratoLabel}</TableCell>
-                  <TableCell className="max-w-[200px] truncate" title={r.clienteNome}>
-                    {r.clienteNome}
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap font-medium text-emerald-600 dark:text-emerald-400">
-                    {r.credito != null ? formatCurrency(r.credito) : '—'}
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap font-medium">
-                    {r.debito != null ? formatCurrency(r.debito) : '—'}
-                  </TableCell>
-                  <TableCell className="max-w-[280px]">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Badge
-                        variant="secondary"
-                        className={cn('shrink-0 border-0', DOC_TIPO_CLASS[r.docTipo] ?? '')}
-                      >
-                        {DOC_TIPO_LABEL[r.docTipo] ?? r.docTipo}
-                      </Badge>
-                      <span className="truncate text-sm text-muted-foreground" title={r.descritivo}>
-                        {r.descritivo}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">{r.metodoLabel}</TableCell>
-                  <TableCell className="whitespace-nowrap">{r.estacaoNome}</TableCell>
-                  <TableCell
-                    className="max-w-[140px] truncate whitespace-nowrap"
-                    title={r.utilizador}
-                  >
-                    {r.utilizador}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-sm">
-                    {formatDateTime(r.createdAt)}
-                  </TableCell>
-                </TableRow>
-              );
-            })
+            rows.map((r) => (
+              <LinhaDocumento
+                key={r.id}
+                linha={r}
+                onAbrir={onAbrir}
+                onAbrirRelacao={onAbrirRelacao}
+              />
+            ))
           )}
         </TableBody>
       </Table>
     </div>
+  );
+}
+
+interface LinhaDocumentoProps {
+  linha: LinhaFaturacao;
+  onAbrir: (linha: LinhaFaturacao) => void;
+  onAbrirRelacao: (relacao: Relacao, linha: LinhaFaturacao) => void;
+}
+
+function LinhaDocumento({ linha: r, onAbrir, onAbrirRelacao }: LinhaDocumentoProps) {
+  const riscado = r.anulado && 'text-muted-foreground line-through dark:text-muted-foreground';
+  const numero = r.numeroDoc !== '—' ? r.numeroDoc : r.id.slice(0, 8).toUpperCase();
+  return (
+    <TableRow onClick={() => onAbrir(r)} className="cursor-pointer">
+      <TableCell className="whitespace-nowrap">
+        <DocTipoBadge docTipo={r.docTipo} />
+        <div className="mt-1">
+          <button
+            type="button"
+            className={cn(
+              'rounded-sm tabular-nums hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              riscado
+            )}
+            onClick={(e) => {
+              e.stopPropagation();
+              onAbrir(r);
+            }}
+          >
+            {numero}
+          </button>
+          {r.anulado && <span className="sr-only"> (anulado)</span>}
+        </div>
+      </TableCell>
+      <TableCell>
+        <CelulaCliente linha={r} />
+      </TableCell>
+      <TableCell className="whitespace-nowrap">
+        <CelulaRelacao relacao={r.relacao} onAbrir={(relacao) => onAbrirRelacao(relacao, r)} />
+      </TableCell>
+      <TableCell
+        className={cn(
+          'whitespace-nowrap text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400',
+          r.credito != null && riscado
+        )}
+      >
+        {r.credito != null ? formatCurrency(r.credito) : SEM_VALOR}
+      </TableCell>
+      <TableCell
+        className={cn(
+          'whitespace-nowrap text-right font-semibold tabular-nums',
+          r.debito != null && riscado
+        )}
+      >
+        {r.debito != null ? formatCurrency(r.debito) : SEM_VALOR}
+      </TableCell>
+      <TableCell className="whitespace-nowrap">{r.estacaoNome}</TableCell>
+      <TableCell className="max-w-[140px] truncate whitespace-nowrap" title={r.utilizador}>
+        {r.utilizador}
+      </TableCell>
+      <TableCell className="whitespace-nowrap">
+        <CelulaData data={r.createdAt} metodo={r.metodoRaw ? r.metodoLabel : null} />
+      </TableCell>
+      <TableCell>
+        <BotoesPdf documento={r.documento} numero={numero} />
+      </TableCell>
+    </TableRow>
   );
 }

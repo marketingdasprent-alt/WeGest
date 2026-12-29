@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { pt } from 'date-fns/locale';
@@ -9,7 +9,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { FiltroChip } from '@/components/filtros/FiltroChip';
 import { deveFocarPesquisa } from '@/utils/atalhoPesquisa';
 import { cn } from '@/lib/utils';
-import { METODO_OPTIONS, DOC_TIPO_LABEL } from '../../faturacao';
+import { METODO_OPTIONS } from '../../faturacao';
 
 type Periodo = 'semana' | 'mes' | 'tudo';
 const PERIODOS: { value: Periodo; label: string }[] = [
@@ -17,10 +17,6 @@ const PERIODOS: { value: Periodo; label: string }[] = [
   { value: 'mes', label: 'Mês' },
   { value: 'tudo', label: 'Tudo' },
 ];
-const DOC_TIPO_OPTIONS = Object.entries(DOC_TIPO_LABEL).map(([value, label]) => ({
-  value,
-  label,
-}));
 
 interface FaturacaoToolbarSectionProps {
   // Estação
@@ -34,6 +30,8 @@ interface FaturacaoToolbarSectionProps {
   pesquisa: string;
   onPesquisaChange: (v: string) => void;
   docTipo: string;
+  /** Tipos de documento do separador aberto, com a contagem de cada um. */
+  docTipoOptions: { value: string; label: string; count?: number }[];
   onDocTipoChange: (v: string) => void;
   utilizador: string;
   utilizadores: string[];
@@ -56,6 +54,8 @@ interface FaturacaoToolbarSectionProps {
   hasFilters: boolean;
   onLimparFiltros: () => void;
   totalCount: number;
+  /** Separadores por tipo de documento, entre a pesquisa e os filtros. */
+  separadores?: ReactNode;
   // Constantes
   TODAS: string;
   TODOS: string;
@@ -63,7 +63,7 @@ interface FaturacaoToolbarSectionProps {
 
 /**
  * Barra de filtros da Faturação, no mesmo desenho da Frota:
- * linha 1 = pesquisa larga + período; linha 2 = filtros em chips + contagem.
+ * pesquisa larga + período, separadores e filtros em chips + contagem.
  */
 export function FaturacaoToolbarSection({
   estacoes,
@@ -74,6 +74,7 @@ export function FaturacaoToolbarSection({
   pesquisa,
   onPesquisaChange,
   docTipo,
+  docTipoOptions,
   onDocTipoChange,
   utilizador,
   utilizadores,
@@ -94,6 +95,7 @@ export function FaturacaoToolbarSection({
   hasFilters,
   onLimparFiltros,
   totalCount,
+  separadores,
   TODAS,
   TODOS,
 }: FaturacaoToolbarSectionProps) {
@@ -128,7 +130,7 @@ export function FaturacaoToolbarSection({
                 onPesquisaChange('');
               }
             }}
-            placeholder="Pesquisar por nº do documento, contrato, cliente ou valor…"
+            placeholder="Pesquisar por nº do documento, contrato, cliente ou valor"
             aria-label="Pesquisar na faturação"
             className="h-11 rounded-xl border-2 border-primary/25 bg-background pl-12 pr-12 text-base shadow-sm transition-colors placeholder:text-muted-foreground/80 hover:border-primary/40 focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/15 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:hidden"
           />
@@ -260,12 +262,14 @@ export function FaturacaoToolbarSection({
         </div>
       </div>
 
+      {separadores}
+
       <div className="flex flex-wrap items-center gap-2">
         <FiltroChip
           label="Documento"
           value={docTipo}
           valorNeutro={TODOS}
-          options={[{ value: TODOS, label: 'Todos' }, ...DOC_TIPO_OPTIONS]}
+          options={[{ value: TODOS, label: 'Todos' }, ...docTipoOptions]}
           onChange={onDocTipoChange}
         />
         <FiltroChip
@@ -299,7 +303,7 @@ export function FaturacaoToolbarSection({
         <div className="ml-auto flex items-center gap-1 text-sm text-muted-foreground">
           <span aria-live="polite">
             <strong className="font-semibold text-foreground">{totalCount}</strong>{' '}
-            {totalCount === 1 ? 'registo' : 'registos'}
+            {totalCount === 1 ? 'documento' : 'documentos'}
           </span>
           {hasFilters && (
             <Button variant="link" size="sm" className="h-auto px-2" onClick={onLimparFiltros}>

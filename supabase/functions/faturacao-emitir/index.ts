@@ -172,6 +172,8 @@ interface Body {
   // pdf
   /** A fatura local do documento; sem ele (clientes antigos) procura-se pelo número. */
   invoice_id?: string;
+  /** Com o `invoice_id` de uma NC anulada: pede a Nota de Débito que a anulou. */
+  anulacao?: boolean;
   /** Só para 'void_document' e 'void_invoice': motivo da anulação (fica registado no provider). */
   motivo?: string;
   provider_doctype?: string;
@@ -461,7 +463,12 @@ async function getOrgConfig(
 async function getConfigDoDocumento(
   req: Request,
   payload: Body,
-  hint: { provider_doctype?: string; provider_docnum?: string; serie?: string }
+  hint: {
+    provider_doctype?: string;
+    provider_docnum?: string;
+    serie?: string;
+    anulacao?: boolean;
+  }
 ): Promise<{ provider: string; cfg: ProviderConfig; documento: DocumentoConsultado }> {
   const orgId = await resolverOrgId(req, payload.org_id);
 
@@ -1359,6 +1366,7 @@ serve(async (req) => {
         provider_doctype: payload.provider_doctype,
         provider_docnum: payload.provider_docnum,
         serie: payload.serie,
+        anulacao: payload.anulacao === true,
       });
       if (!documento.provider_doctype || !documento.provider_docnum) {
         return json({ success: false, error: 'pdf: o documento não tem número no fornecedor.' });
@@ -1372,7 +1380,7 @@ serve(async (req) => {
         },
         cfg
       );
-      return json({ success: true, base64 });
+      return json({ success: true, base64, anulacao: payload.anulacao === true });
     } catch (e) {
       console.error('[faturacao-emitir] pdf falhou:', (e as Error).message, {
         provider_doctype: payload.provider_doctype ?? null,
