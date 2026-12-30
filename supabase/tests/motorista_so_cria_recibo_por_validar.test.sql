@@ -81,7 +81,7 @@ select lives_ok(
 
 reset role;
 select is((select count(*)::int from public.motorista_recibos where descricao = 'falso'
-            and org_id is not distinct from '00000000-0000-0000-0000-0000006e0000'),
+            and ficheiro_url like 'x/%'),
   0, 'nenhuma tentativa recusada ficou gravada');
 
 select * from finish();

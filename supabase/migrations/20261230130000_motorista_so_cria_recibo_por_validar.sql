@@ -2,7 +2,8 @@
 -- A regra antiga só olhava para o user_id: contornando o ecrã, quem tivesse
 -- sessão gravava um recibo já 'validado', um resumo da equipa ('relatorio') ou
 -- um recibo na ficha de outro motorista.
--- A equipa não muda: grava pela regra mt_motorista_recibos_insert.
+-- A equipa grava pela regra mt_motorista_recibos_insert (admin,
+-- motoristas_gestao ou financeiro_recibos), que não muda.
 -- Só vale para gravações novas; não altera nem apaga recibos existentes.
 --
 -- Reverter (reabre a falha; sem ficheiro em rollbacks/ de propósito):
