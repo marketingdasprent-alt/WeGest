@@ -436,6 +436,7 @@ jobs:
             buckets_viaturas_fase0 \
             storage_buckets_internos \
             recibo_recusado_liberta_a_semana \
+            motorista_so_cria_recibo_por_validar \
             gerar_cobrancas_slot_tolerante \
             atribuicao_segue_estado_do_contrato \
             tvde_parado_volta_a_cobrar \
