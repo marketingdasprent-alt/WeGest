@@ -13,6 +13,9 @@ psql "$DATABASE_URL" -f supabase/rollbacks/<ficheiro>.sql
 
 ## Ficheiros
 
+- `20261230120000_rollback_recibo_recusado_liberta_a_semana.sql` — reverte
+  `20261230120000_recibo_recusado_liberta_a_semana.sql`. Falha se já houver duas
+  linhas do mesmo motorista na mesma semana.
 - `20260730084228_rollback_isolamento_anon.sql` — reverte
   `20260730084227_isolamento_anon_causa_raiz.sql`. Repõe os grants largos de
   `anon` e a política de inserção de leads sem restrição de organização. Não é

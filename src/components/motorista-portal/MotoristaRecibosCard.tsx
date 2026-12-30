@@ -44,9 +44,10 @@ import {
 import { format, addDays } from 'date-fns';
 import { pt } from 'date-fns/locale';
 import { toast } from 'sonner';
+import { nomeFicheiroStorage } from '@/lib/nomeFicheiroStorage';
 import { cn } from '@/lib/utils';
 import { CONTAS_VALIDAS_DESDE } from './dashboardStats';
-import { semanasParaRecibo } from './semanasRecibo';
+import { semanasOcupadas, semanasParaRecibo } from './semanasRecibo';
 
 interface Recibo {
   id: string;
@@ -121,11 +122,7 @@ export function MotoristaRecibosCard({
   }, [motoristaId]);
 
   const semanasDisponiveis = useMemo(
-    () =>
-      semanasParaRecibo(
-        dataContratacao,
-        new Set(recibos.map((r) => r.semana_referencia_inicio).filter((s): s is string => !!s))
-      ),
+    () => semanasParaRecibo(dataContratacao, semanasOcupadas(recibos)),
     [dataContratacao, recibos]
   );
 
@@ -140,8 +137,8 @@ export function MotoristaRecibosCard({
         .or(
           `semana_referencia_inicio.gte.${CONTAS_VALIDAS_DESDE},and(semana_referencia_inicio.is.null,created_at.gte.${CONTAS_VALIDAS_DESDE})`
         )
-        .order('created_at', { ascending: false })
-        .limit(10);
+        // Sem limite: uma semana que ficasse de fora voltava a ser oferecida.
+        .order('created_at', { ascending: false });
 
       if (error) throw error;
       setRecibos(data || []);
@@ -165,7 +162,7 @@ export function MotoristaRecibosCard({
     setFicheiro(file);
 
     try {
-      const fileName = `${Date.now()}_${file.name}`;
+      const fileName = `${Date.now()}_${nomeFicheiroStorage(file.name)}`;
       const filePath = `${userId}/recibos/${fileName}`;
 
       const { error: uploadError } = await supabase.storage
@@ -195,9 +192,7 @@ export function MotoristaRecibosCard({
     }
 
     // Verificar se já existe recibo para esta semana
-    const semanaJaUsada = recibos.some((r) => r.semana_referencia_inicio === semanaSeleccionada);
-
-    if (semanaJaUsada) {
+    if (semanasOcupadas(recibos).has(semanaSeleccionada)) {
       toast.error('Já existe um recibo para esta semana');
       return;
     }
@@ -602,7 +597,10 @@ export function MotoristaRecibosCard({
               </p>
             </div>
             <p className="text-xs text-muted-foreground">
-              Corrige o que for indicado e submete um novo recibo para esta semana.
+              {motivoRecibo &&
+              semanasOcupadas(recibos).has(motivoRecibo.semana_referencia_inicio ?? '')
+                ? 'Já enviou outro recibo para esta semana.'
+                : 'Corrige o que for indicado e submete um novo recibo para esta semana.'}
             </p>
           </DialogContent>
         </Dialog>

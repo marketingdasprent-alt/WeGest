@@ -9,6 +9,21 @@ export interface SemanaOption {
   jaTemRecibo: boolean;
 }
 
+/**
+ * Semanas que já têm recibo entregue ou aceite. Um recibo recusado não conta:
+ * o motorista tem de poder enviar outro para a mesma semana.
+ */
+export function semanasOcupadas(
+  recibos: ReadonlyArray<{ semana_referencia_inicio: string | null; status: string | null }>
+): Set<string> {
+  return new Set(
+    recibos
+      .filter((r) => r.status !== 'rejeitado')
+      .map((r) => r.semana_referencia_inicio)
+      .filter((s): s is string => !!s)
+  );
+}
+
 const SEGUNDA = { weekStartsOn: 1 } as const;
 
 /**

@@ -45,6 +45,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { usePermissions } from '@/hooks/usePermissions';
 import { RECURSOS } from '@/utils/permissions';
+import { nomeFicheiroStorage } from '@/lib/nomeFicheiroStorage';
+import { semanasOcupadas } from '@/components/motorista-portal/semanasRecibo';
 import { MotoristaResumoDialog } from '@/components/administrativo/MotoristaResumoDialog';
 import { useResumoSemanalMotorista, totaisDoResumo } from '@/hooks/useResumoSemanalMotorista';
 
@@ -118,9 +120,7 @@ export const MotoristaRecibosSection: React.FC<MotoristaRecibosSectionProps> = (
       : addWeeks(new Date(), -12);
 
     const semanas: { value: string; label: string; jaTemRecibo: boolean }[] = [];
-    const semanasComRecibo = new Set(
-      recibos.filter((r) => r.semana_referencia_inicio).map((r) => r.semana_referencia_inicio)
-    );
+    const semanasComRecibo = semanasOcupadas(recibos);
 
     let inicio = startOfWeek(dataBase, { weekStartsOn: 1 });
     const hoje = new Date();
@@ -279,21 +279,14 @@ export const MotoristaRecibosSection: React.FC<MotoristaRecibosSectionProps> = (
         data: { user },
       } = await supabase.auth.getUser();
       const timestamp = Date.now();
-      const filePath = `${motoristaId}/${timestamp}_${ficheiroSelecionado.name}`;
+      const filePath = `${motoristaId}/${timestamp}_${nomeFicheiroStorage(ficheiroSelecionado.name)}`;
 
       const { error: uploadError } = await supabase.storage
         .from('motorista-recibos')
         .upload(filePath, ficheiroSelecionado);
       if (uploadError) throw uploadError;
 
-      const { data: maxCodigo } = await supabase
-        .from('motorista_recibos')
-        .select('codigo')
-        .eq('motorista_id', motoristaId)
-        .order('codigo', { ascending: false })
-        .limit(1)
-        .single();
-
+      // O `codigo` é único entre todos os motoristas: quem o dá é a base.
       const { error: insertError } = await supabase.from('motorista_recibos').insert({
         motorista_id: motoristaId,
         user_id: user?.id,
@@ -302,7 +295,6 @@ export const MotoristaRecibosSection: React.FC<MotoristaRecibosSectionProps> = (
         ficheiro_url: filePath,
         nome_ficheiro: ficheiroSelecionado.name,
         status: 'submetido',
-        codigo: (maxCodigo?.codigo ?? 0) + 1,
         semana_referencia_inicio: semanaSeleccionada,
         periodo_referencia: periodoLabel,
       });

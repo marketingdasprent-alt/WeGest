@@ -9,6 +9,7 @@ import {
   type DocAExpirar,
   type SemanaEmFalta,
 } from '@/components/motorista-portal/dashboardStats';
+import { semanasOcupadas } from '@/components/motorista-portal/semanasRecibo';
 import type { MotoristaAtivo } from '@/hooks/useMotoristaAtivo';
 
 export interface ReciboEmValidacao {
@@ -112,16 +113,14 @@ export function useMotoristaDashboardStats(
           .eq('status', 'submetido'),
         supabase
           .from('motorista_recibos')
-          .select('semana_referencia_inicio')
+          .select('semana_referencia_inicio, status')
           .eq('motorista_id', m.id)
           .eq('tipo', 'recibo'),
       ]);
       if (pendentes.error) throw pendentes.error;
       if (todos.error) throw todos.error;
 
-      const semanasComRecibo = new Set(
-        (todos.data ?? []).map((r) => r.semana_referencia_inicio).filter((s): s is string => !!s)
-      );
+      const semanasComRecibo = semanasOcupadas(todos.data ?? []);
 
       return {
         saldoPendente,
