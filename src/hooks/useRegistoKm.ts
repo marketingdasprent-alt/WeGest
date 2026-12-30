@@ -70,7 +70,7 @@ export function useRegistoKm() {
   ): Promise<{ fotoPath: string | null; km: number | null; erro?: string }> => {
     setALer(true);
     try {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+      const ext = /\.([a-z0-9]+)$/i.exec(file.name)?.[1].toLowerCase() ?? 'jpg';
       // Pasta por motorista: é o que a política do bucket usa para o deixar
       // escrever só no que é dele.
       const path = `${motoristaId}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;

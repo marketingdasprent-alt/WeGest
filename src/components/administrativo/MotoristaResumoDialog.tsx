@@ -19,6 +19,7 @@ import { ResumoReportContent } from './motorista-resumo/sections/ResumoReportCon
 import { ResumoActionBar } from './motorista-resumo/sections/ResumoActionBar';
 import { EmailResumoDialog } from './motorista-resumo/sections/EmailResumoDialog';
 import { useMotoristaResumoData } from './motorista-resumo/useMotoristaResumoData';
+import { guardarResumoNaConta } from '@/hooks/guardarResumoNaConta';
 import { deriveResumoFinanceiro } from './motorista-resumo/resumoFinanceiro';
 import type { RetencaoIrs, TaxasRetencao } from './motorista-resumo/retencaoIrs';
 import { generateResumoPrintHTML } from './motorista-resumo/generateResumoPrintHTML';
@@ -442,22 +443,17 @@ export function MotoristaResumoDialog({ open, onOpenChange, motorista, dateRange
         .upload(`${motorista.motorista_id}/${fileName}`, pdfBlob);
       if (uploadError) throw uploadError;
 
-      const { error: dbError } = await supabase.from('motorista_recibos').upsert(
-        {
-          motorista_id: motorista.motorista_id,
-          descricao: `Resumo Financeiro ${format(dateRange.from, 'dd/MM')} - ${format(dateRange.to, 'dd/MM')}`,
-          periodo_referencia: format(dateRange.from, 'MMMM yyyy', { locale: pt }),
-          semana_referencia_inicio: format(dateRange.from, 'yyyy-MM-dd'),
-          valor_total: liquido,
-          ficheiro_url: uploadData.path,
-          nome_ficheiro: fileName,
-          status: 'validado',
-          data_validacao: new Date().toISOString(),
-          tipo: 'relatorio',
-        },
-        { onConflict: 'motorista_id,semana_referencia_inicio' }
-      );
-      if (dbError) throw dbError;
+      await guardarResumoNaConta({
+        motorista_id: motorista.motorista_id,
+        descricao: `Resumo Financeiro ${format(dateRange.from, 'dd/MM')} - ${format(dateRange.to, 'dd/MM')}`,
+        periodo_referencia: format(dateRange.from, 'MMMM yyyy', { locale: pt }),
+        semana_referencia_inicio: format(dateRange.from, 'yyyy-MM-dd'),
+        valor_total: liquido,
+        ficheiro_url: uploadData.path,
+        nome_ficheiro: fileName,
+        status: 'validado',
+        data_validacao: new Date().toISOString(),
+      });
 
       registarEnvio('app');
       toast.success('Resumo enviado para a conta do motorista com sucesso!');

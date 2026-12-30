@@ -47,6 +47,7 @@ export function MotoristaRegistarKmCard({ motoristaId }: Props) {
   const [aberto, setAberto] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [fotoPath, setFotoPath] = useState<string | null>(null);
+  const [erroFoto, setErroFoto] = useState<string | null>(null);
   const [kmLido, setKmLido] = useState<number | null>(null);
   const [valor, setValor] = useState('');
   // Confirmação explícita. O número vem sugerido pela leitura automática, e um
@@ -64,6 +65,7 @@ export function MotoristaRegistarKmCard({ motoristaId }: Props) {
     if (preview) URL.revokeObjectURL(preview);
     setPreview(null);
     setFotoPath(null);
+    setErroFoto(null);
     setKmLido(null);
     setValor('');
     setConfirmado(false);
@@ -74,6 +76,7 @@ export function MotoristaRegistarKmCard({ motoristaId }: Props) {
     if (!file) return;
 
     setPreview(URL.createObjectURL(file));
+    setErroFoto(null);
     setAberto(true);
 
     const { fotoPath: path, km, erro } = await lerFoto(file, motoristaId);
@@ -82,7 +85,10 @@ export function MotoristaRegistarKmCard({ motoristaId }: Props) {
     setValor(km != null ? String(km) : '');
     setConfirmado(false);
 
-    if (km == null) {
+    if (!path) {
+      console.error('enviar fotografia dos km:', erro);
+      setErroFoto(erro ?? 'Sem resposta do servidor.');
+    } else if (km == null) {
       toast.info(
         erro
           ? 'Não foi possível ler a fotografia. Escreva os quilómetros à mão.'
@@ -115,7 +121,7 @@ export function MotoristaRegistarKmCard({ motoristaId }: Props) {
       fotoPath,
     });
     if (falha) {
-      toast.error('Não foi possível guardar os quilómetros. Tente novamente.');
+      toast.error('Não foi possível guardar os quilómetros.', { description: falha });
       console.error('registar km:', falha);
       return;
     }
@@ -248,6 +254,18 @@ export function MotoristaRegistarKmCard({ motoristaId }: Props) {
               alt="Fotografia do conta-quilómetros"
               className="max-h-44 w-full rounded-md border object-contain"
             />
+          )}
+
+          {erroFoto && !aLer && (
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/5 px-2.5 py-2 text-xs"
+            >
+              <p className="font-medium text-destructive">
+                A fotografia não foi enviada. Cancele e escolha-a outra vez.
+              </p>
+              <p className="mt-1 break-words text-muted-foreground">Motivo: {erroFoto}</p>
+            </div>
           )}
 
           {aLer ? (

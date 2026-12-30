@@ -1,6 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
-import { semanasParaRecibo } from './semanasRecibo';
+import { semanasOcupadas, semanasParaRecibo } from './semanasRecibo';
+
+describe('semanasOcupadas', () => {
+  it('a semana de um recibo recusado volta a ficar livre', () => {
+    const ocupadas = semanasOcupadas([
+      { semana_referencia_inicio: '2026-12-21', status: 'rejeitado' },
+      { semana_referencia_inicio: '2026-12-14', status: 'validado' },
+      { semana_referencia_inicio: '2026-12-07', status: 'submetido' },
+      { semana_referencia_inicio: '2026-11-30', status: null },
+      { semana_referencia_inicio: null, status: 'submetido' },
+    ]);
+    expect([...ocupadas]).toEqual(['2026-12-14', '2026-12-07', '2026-11-30']);
+  });
+
+  it('se já reenviou depois da recusa, a semana está ocupada', () => {
+    const ocupadas = semanasOcupadas([
+      { semana_referencia_inicio: '2026-12-21', status: 'submetido' },
+      { semana_referencia_inicio: '2026-12-21', status: 'rejeitado' },
+    ]);
+    expect(ocupadas.has('2026-12-21')).toBe(true);
+  });
+});
 
 const hoje = new Date(2026, 10, 10, 12); // terça, 10/11/2026
 
